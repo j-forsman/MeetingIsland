@@ -32,6 +32,31 @@ enum Countdown {
             .max { ($0.start, $0.id) < ($1.start, $1.id) }
     }
 
+    /// How loud the countdown is: blue, orange from 0:30, red from 0:15, the
+    /// whole island flashing for 0:05–0:01, then "NU". Thresholds match the
+    /// digits shown, which round up (0:30 is anything from 29.01 to 30 s).
+    enum Stage: Equatable {
+        case calm, soon, urgent, alarm, started
+    }
+
+    static func stage(secondsLeft: TimeInterval) -> Stage {
+        switch secondsLeft {
+        case ...0: .started
+        case ...5: .alarm
+        case ...15: .urgent
+        case ...30: .soon
+        default: .calm
+        }
+    }
+
+    /// Chaos mode's chimes: the digit shown when one is due (10, 7, 4 and 1
+    /// seconds left), else nil.
+    static func chime(secondsLeft: TimeInterval) -> Int? {
+        guard secondsLeft > 0, secondsLeft <= 10 else { return nil }
+        let shown = Int(secondsLeft.rounded(.up))
+        return [10, 7, 4, 1].contains(shown) ? shown : nil
+    }
+
     /// "1:00", "0:42", "0:01"; nil from the start on.
     static func text(secondsLeft: TimeInterval) -> String? {
         guard secondsLeft > 0 else { return nil }

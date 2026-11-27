@@ -5,10 +5,18 @@ ska börja. Den sitter bredvid [AgentIsland](https://github.com/j-forsman/AgentI
 sida med Claude-användningen. Tillsammans ser de ut som en enda ö.
 
 - Nedräkningen dyker upp 1 minut före start (30 s – 5 min går att välja). Den
-  blir orange de sista 10 sekunderna och röd med **NU** när mötet börjar. Efter
-  starten ligger den kvar i 5 minuter, eller tills du klickar Dölj.
+  blir orange vid 0:30 och röd vid 0:15, och de sista 5 sekunderna blinkar hela
+  ön rött (med "Minska rörelse" påslaget lyser den rött utan att blinka). När
+  mötet börjar visas **NU**, och ön ligger kvar i 5 minuter eller tills du
+  klickar Dölj.
 - Håll muspekaren över ön så syns titel, tid och plats. Har mötet en Teams-,
   Zoom-, Meet- eller Webex-länk finns också en Anslut-knapp.
+- *Har koll* i samma panel kvitterar mötet: nedräkningen fortsätter, men tyst,
+  utan blinkning och utan puls vid NU. *Dölj* tar bort ön helt.
+- **Kaosläge** (av som standard, under Inställningar → Nedräkning): ett ljud
+  vid 10, 7, 4 och 1 sekunder kvar, och de sista 5 sekunderna fälls ön ut till
+  ett stort blinkande kort med jättesiffror. Ett klick på kortet är samma sak
+  som *Har koll*, som också tystar ljudet.
 - Heldagshändelser, inställda möten och möten du tackat nej till hoppas över.
 - Ikonen i menyraden visar nästa möte och har Testnedräkning, Inställningar och
   Avsluta.
