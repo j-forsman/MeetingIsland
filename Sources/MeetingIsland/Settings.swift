@@ -36,6 +36,9 @@ struct SettingsView: View {
                     Text("2 minuter före").tag(120)
                     Text("5 minuter före").tag(300)
                 }
+                Toggle("Kaosläge de sista 5 sekunderna", isOn: $store.chaosMode)
+                Text("Ön fälls ut till ett stort blinkande kort med jättesiffror och spelar ett ljud. Klicka på kortet när du har koll.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Button("Visa testnedräkning") { store.startDemo() }
             }
 
@@ -55,7 +58,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 500, height: 580)
+        .frame(width: 500, height: 640)
     }
 
     @ViewBuilder private var eventKitRows: some View {

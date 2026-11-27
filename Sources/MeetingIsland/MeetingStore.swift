@@ -40,6 +40,11 @@ final class MeetingStore: ObservableObject {
     @Published var showMenuBarIcon: Bool {
         didSet { UserDefaults.standard.set(showMenuBarIcon, forKey: "showMenuBarIcon") }
     }
+    /// Off: the last five seconds flash the island. On: the island also opens
+    /// into a big flashing card and plays a sound (see isChaos).
+    @Published var chaosMode: Bool {
+        didSet { UserDefaults.standard.set(chaosMode, forKey: "chaosMode") }
+    }
     @Published var graphClientID: String {
         didSet { UserDefaults.standard.set(graphClientID, forKey: "graphClientID") }
     }
@@ -59,6 +64,9 @@ final class MeetingStore: ObservableObject {
     @Published private(set) var launchAtLoginError: String?
     /// Island hover state, driven by IslandWindowController.
     @Published var isExpanded = false
+    /// Meetings the user said "Har koll" to: still counted down, but quietly
+    /// (no flashing, no pulse at the start).
+    @Published private(set) var acknowledged: Set<String> = []
 
     private let graph = GraphClient()
     private var eventStore = EKEventStore()
@@ -66,6 +74,7 @@ final class MeetingStore: ObservableObject {
     private var isFetchingGraph = false
     private var dismissed: Set<String> = []
     private var demo: Meeting?
+    private var chaosSoundPlayedFor: String?
     private var timers: [Timer] = []
     private var activity: NSObjectProtocol?
 
@@ -75,6 +84,7 @@ final class MeetingStore: ObservableObject {
         let lead = defaults.integer(forKey: "leadSeconds")
         leadSeconds = Self.leadChoices.contains(lead) ? lead : 60
         showMenuBarIcon = defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true
+        chaosMode = defaults.bool(forKey: "chaosMode")
         graphClientID = defaults.string(forKey: "graphClientID") ?? ""
         graphTenant = defaults.string(forKey: "graphTenant") ?? ""
         graphAccount = defaults.string(forKey: "graphAccount")
@@ -100,11 +110,24 @@ final class MeetingStore: ObservableObject {
         refresh()
     }
 
-    /// Every second: pick the meeting the island should show.
+    /// Every second: pick the meeting the island should show, and sound the
+    /// chaos alarm once per meeting when its last five seconds begin.
     func tick() {
+        let now = Date()
         let candidates = demo.map { meetings + [$0] } ?? meetings
-        let next = Countdown.meetingToShow(candidates, now: Date(), lead: TimeInterval(leadSeconds), dismissed: dismissed)
+        let next = Countdown.meetingToShow(candidates, now: now, lead: TimeInterval(leadSeconds), dismissed: dismissed)
         if next != current { current = next }
+        if let current, isChaos(current, now: now), chaosSoundPlayedFor != current.id {
+            chaosSoundPlayedFor = current.id
+            NSSound(named: NSSound.Name("Glass"))?.play()
+        }
+    }
+
+    /// Chaos mode is on, the meeting is in its last five seconds and nobody
+    /// has said "Har koll" yet.
+    func isChaos(_ meeting: Meeting, now: Date) -> Bool {
+        chaosMode && !acknowledged.contains(meeting.id)
+            && Countdown.stage(secondsLeft: meeting.start.timeIntervalSince(now)) == .alarm
     }
 
     /// Reloads meetings from the selected source: at launch, every 2 minutes,
@@ -199,6 +222,10 @@ final class MeetingStore: ObservableObject {
         dismissed.insert(meeting.id)
         if demo?.id == meeting.id { demo = nil }
         tick()
+    }
+
+    func acknowledge(_ meeting: Meeting) {
+        acknowledged.insert(meeting.id)
     }
 
     func join(_ meeting: Meeting) {

@@ -99,8 +99,12 @@ enum Theme {
     static let soon = Color(red: 0.98, green: 0.66, blue: 0.30)   // AgentIsland's Severity.warn
     static let live = Color(red: 0.96, green: 0.35, blue: 0.35)   // AgentIsland's Severity.critical
 
-    static func tint(secondsLeft: TimeInterval) -> Color {
-        secondsLeft <= 0 ? live : secondsLeft <= 10 ? soon : accent
+    static func tint(_ stage: Countdown.Stage) -> Color {
+        switch stage {
+        case .calm: accent
+        case .soon: soon
+        case .urgent, .alarm, .started: live
+        }
     }
 }
 
@@ -141,24 +145,20 @@ struct IslandRootView: View {
     @State private var revealed = false
 
     var body: some View {
-        let expanded = store.isExpanded
-        let hiddenWidth = 2 * IslandMetrics.compactTopRadius + IslandMetrics.notch.width
         Group {
             if let meeting = store.current {
                 TimelineView(.periodic(from: .now, by: 0.25)) { context in
-                    IslandView(
-                        meeting: meeting, now: context.date, lead: TimeInterval(store.leadSeconds), expanded: expanded,
-                        onJoin: { store.join(meeting) }, onDismiss: { store.dismiss(meeting) }
-                    )
+                    if store.isChaos(meeting, now: context.date) {
+                        // Every frame for these few seconds, so the digit shakes smoothly.
+                        TimelineView(.animation) { frame in
+                            island(for: meeting, now: frame.date, chaos: true)
+                        }
+                    } else {
+                        island(for: meeting, now: context.date, chaos: false)
+                    }
                 }
             }
         }
-        .islandSurface(expanded: expanded, width: expanded ? nil : (revealed ? nil : hiddenWidth))
-        // The window's left edge is where the expanded frame starts; collapsed sits
-        // 6pt further right so both keep their left wall on the notch's edge.
-        .padding(.leading, expanded ? 0 : IslandMetrics.expandedTopRadius - IslandMetrics.compactTopRadius)
-        .animation(.easeOut(duration: 0.28), value: expanded)
-        .animation(.spring(duration: 0.5, bounce: 0.3), value: revealed)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task(id: store.current != nil) {
             guard store.current != nil else {
@@ -169,6 +169,24 @@ struct IslandRootView: View {
             revealed = true
         }
     }
+
+    /// Chaos opens the island into the big card, hovered or not.
+    private func island(for meeting: Meeting, now: Date, chaos: Bool) -> some View {
+        let expanded = store.isExpanded || chaos
+        let hiddenWidth = 2 * IslandMetrics.compactTopRadius + IslandMetrics.notch.width
+        return IslandView(
+            meeting: meeting, now: now, lead: TimeInterval(store.leadSeconds), expanded: expanded, chaos: chaos,
+            acknowledged: store.acknowledged.contains(meeting.id),
+            onJoin: { store.join(meeting) }, onDismiss: { store.dismiss(meeting) },
+            onAcknowledge: { store.acknowledge(meeting) }
+        )
+        .islandSurface(expanded: expanded, width: expanded ? nil : (revealed ? nil : hiddenWidth))
+        // The window's left edge is where the expanded frame starts; collapsed sits
+        // 6pt further right so both keep their left wall on the notch's edge.
+        .padding(.leading, expanded ? 0 : IslandMetrics.expandedTopRadius - IslandMetrics.compactTopRadius)
+        .animation(.easeOut(duration: 0.28), value: expanded)
+        .animation(.spring(duration: 0.5, bounce: 0.3), value: revealed)
+    }
 }
 
 /// The island's content for one meeting at one instant; `now` comes from a
@@ -178,21 +196,90 @@ struct IslandView: View {
     let now: Date
     let lead: TimeInterval
     let expanded: Bool
+    /// Chaos mode's last five seconds: the big card instead of the details.
+    var chaos = false
+    var acknowledged = false
     var onJoin: () -> Void = {}
     var onDismiss: () -> Void = {}
+    var onAcknowledge: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 Color.clear.frame(width: (expanded ? IslandMetrics.expandedTopRadius : IslandMetrics.compactTopRadius) + IslandMetrics.notch.width)
-                CountdownBadge(meeting: meeting, now: now, lead: lead)
+                CountdownBadge(meeting: meeting, now: now, lead: lead, quiet: acknowledged)
                     .frame(width: IslandMetrics.side)
             }
             .frame(height: IslandMetrics.notch.height)
-            if expanded {
-                MeetingDetails(meeting: meeting, onJoin: onJoin, onDismiss: onDismiss)
+            if chaos {
+                ChaosCard(meeting: meeting, secondsLeft: meeting.start.timeIntervalSince(now))
+            } else if expanded {
+                MeetingDetails(
+                    meeting: meeting, acknowledged: acknowledged,
+                    onJoin: onJoin, onDismiss: onDismiss, onAcknowledge: onAcknowledge
+                )
             }
         }
+        // Fill the island, so the flash covers all of it, behind the content.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background {
+            let secondsLeft = meeting.start.timeIntervalSince(now)
+            if !acknowledged, Countdown.stage(secondsLeft: secondsLeft) == .alarm {
+                // 0 as the digit changes, rising towards 1 through that second.
+                AlarmFlash(phase: secondsLeft.rounded(.up) - secondsLeft)
+            }
+        }
+        .overlay {
+            if chaos {
+                // The whole card is one click target: "Har koll".
+                Button(action: onAcknowledge) { Color.clear.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// Chaos mode's last five seconds: a huge digit that kicks and shakes as each
+/// second starts, on the flashing card. Driven by the countdown's own clock
+/// (every frame, see IslandRootView). With Reduce Motion the digit holds still.
+struct ChaosCard: View {
+    let meeting: Meeting
+    let secondsLeft: TimeInterval
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let phase = secondsLeft.rounded(.up) - secondsLeft     // 0 as each digit appears
+        let kick = reduceMotion ? 0 : max(0, 1 - phase * 2)    // 1 → 0 over the first half second
+        VStack(spacing: 1) {
+            Text("\(Int(max(1, secondsLeft.rounded(.up))))")
+                .font(.system(size: 54, weight: .black, design: .rounded))
+                .scaleEffect(1 + 0.35 * kick)
+                .offset(x: 6 * sin(phase * .pi * 12) * kick)
+            Text(meeting.title)
+                .font(.system(size: 13, weight: .bold))
+                .lineLimit(1)
+            Text("Klicka när du har koll")
+                .font(.system(size: 10, weight: .semibold))
+                .opacity(0.75)
+        }
+        .padding(.horizontal, 28)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The last five seconds: the whole island flashes red as each digit changes
+/// and fades through that second (1 Hz, far below flash-safety limits). Driven
+/// by the countdown's own clock, so it stays in step with the digits. With
+/// Reduce Motion it just stays red.
+struct AlarmFlash: View {
+    let phase: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Theme.live
+            .opacity(reduceMotion ? 0.35 : 0.6 * (1 - phase))
+            .animation(.linear(duration: 0.25), value: phase)
     }
 }
 
@@ -202,11 +289,13 @@ struct CountdownBadge: View {
     let meeting: Meeting
     let now: Date
     let lead: TimeInterval
+    /// Acknowledged: no pulse once the meeting has started.
+    var quiet = false
 
     var body: some View {
         let secondsLeft = meeting.start.timeIntervalSince(now)
         let countdown = Countdown.text(secondsLeft: secondsLeft)
-        let tint = Theme.tint(secondsLeft: secondsLeft)
+        let tint = Theme.tint(Countdown.stage(secondsLeft: secondsLeft))
         HStack(spacing: 7) {
             ZStack {
                 Circle().stroke(.white.opacity(0.12), lineWidth: 2.5)
@@ -218,7 +307,7 @@ struct CountdownBadge: View {
                 Image(systemName: countdown == nil ? "bell.fill" : "calendar")
                     .font(.system(size: 9.5, weight: .bold))
                     .foregroundStyle(tint)
-                if countdown == nil {
+                if countdown == nil, !quiet {
                     Circle().stroke(tint, lineWidth: 2).modifier(Ping())
                 }
             }
@@ -257,8 +346,10 @@ struct Ping: ViewModifier {
 
 struct MeetingDetails: View {
     let meeting: Meeting
+    let acknowledged: Bool
     let onJoin: () -> Void
     let onDismiss: () -> Void
+    let onAcknowledge: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -274,6 +365,9 @@ struct MeetingDetails: View {
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
                 Button("Dölj", action: onDismiss).buttonStyle(IslandButtonStyle(prominent: false))
+                if !acknowledged {
+                    Button("Har koll", action: onAcknowledge).buttonStyle(IslandButtonStyle(prominent: false))
+                }
                 if meeting.joinURL != nil {
                     Button("Anslut", action: onJoin).buttonStyle(IslandButtonStyle(prominent: true))
                 }
@@ -325,9 +419,9 @@ extension Timer {
 
 /// A borderless panel pinned to the top of the notch screen. It is ordered in
 /// only while there is a meeting to show, never resizes (SwiftUI animates the
-/// island inside it, as in AgentIsland), and ignores the mouse unless expanded:
-/// hover is polled, so collapsed it never steals a click from AgentIsland or
-/// the menu bar beneath it.
+/// island inside it, as in AgentIsland), and ignores the mouse unless the
+/// island is open (hovered, or chaos mode's card): hover is polled, so
+/// collapsed it never steals a click from AgentIsland or the menu bar beneath it.
 @MainActor
 final class IslandWindowController {
     private let window: NSPanel
@@ -354,10 +448,6 @@ final class IslandWindowController {
             .removeDuplicates()
             .sink { [weak self] visible in MainActor.assumeIsolated { self?.setVisible(visible) } }
             .store(in: &observers)
-        store.$isExpanded
-            .removeDuplicates()
-            .sink { [weak self] expanded in MainActor.assumeIsolated { self?.window.ignoresMouseEvents = !expanded } }
-            .store(in: &observers)
         // Plugging in a display shifts the notch screen's global frame.
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -376,6 +466,7 @@ final class IslandWindowController {
             hoverTimer = Timer.onMain(every: 0.1) { [weak self] in self?.updateHover() }
         } else {
             store.isExpanded = false
+            window.ignoresMouseEvents = true
             window.orderOut(nil)
         }
     }
@@ -397,6 +488,7 @@ final class IslandWindowController {
     }
 
     private func updateHover() {
+        defer { updateMouseHandling() }
         guard let screen = NSScreen.island else { return }
         let mouse = NSEvent.mouseLocation
         let notch = screen.islandNotchSize
@@ -415,7 +507,6 @@ final class IslandWindowController {
             )
             if hotspot.contains(mouse) {
                 store.isExpanded = true
-                window.orderFrontRegardless()   // above AgentIsland's window, for the clicks
             }
             return
         }
@@ -434,5 +525,16 @@ final class IslandWindowController {
         } else if leftAt == nil {
             leftAt = Date()
         }
+    }
+
+    /// The panel takes clicks only while the island is open: hovered, or
+    /// opened into chaos mode's card (where one click is "Har koll"). Open, it
+    /// fills the window, so no transparent area is left to swallow clicks.
+    private func updateMouseHandling() {
+        let chaos = store.current.map { store.isChaos($0, now: Date()) } ?? false
+        let interactive = store.isExpanded || chaos
+        guard window.ignoresMouseEvents == interactive else { return }
+        window.ignoresMouseEvents = !interactive
+        if interactive { window.orderFrontRegardless() }   // above AgentIsland's window, for the clicks
     }
 }

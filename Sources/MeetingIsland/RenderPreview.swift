@@ -13,14 +13,20 @@ enum RenderPreview {
             end: start.addingTimeInterval(1800), location: "Rum Göteborg",
             joinURL: URL(string: "https://teams.microsoft.com/l/meetup-join/preview")
         )
-        let states: [(name: String, secondsLeft: TimeInterval, expanded: Bool)] = [
-            ("island_collapsed", 42, false),
-            ("island_collapsed_soon", 7, false),
-            ("island_collapsed_now", -20, false),
-            ("island_expanded", 42, true)
+        let states: [(name: String, secondsLeft: TimeInterval, expanded: Bool, chaos: Bool)] = [
+            ("island_collapsed", 42, false, false),
+            ("island_collapsed_soon", 25, false, false),
+            ("island_collapsed_urgent", 12, false, false),
+            ("island_collapsed_alarm", 3, false, false),
+            ("island_collapsed_now", -20, false, false),
+            ("island_expanded", 42, true, false),
+            ("island_chaos", 3, true, true)
         ]
         for state in states {
-            let view = IslandView(meeting: meeting, now: start.addingTimeInterval(-state.secondsLeft), lead: 60, expanded: state.expanded)
+            let view = IslandView(
+                meeting: meeting, now: start.addingTimeInterval(-state.secondsLeft), lead: 60,
+                expanded: state.expanded, chaos: state.chaos
+            )
                 .islandSurface(expanded: state.expanded)
                 .padding(24)
                 .background(Color(red: 0.15, green: 0.45, blue: 0.80))
