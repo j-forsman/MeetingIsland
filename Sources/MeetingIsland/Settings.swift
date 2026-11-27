@@ -1,0 +1,116 @@
+import AuthenticationServices
+import EventKit
+import ServiceManagement
+import SwiftUI
+
+struct SettingsView: View {
+    @EnvironmentObject private var store: MeetingStore
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
+    @State private var signingIn = false
+
+    var body: some View {
+        Form {
+            Section("Kalender") {
+                Picker("Källa", selection: $store.source) {
+                    ForEach(CalendarSource.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.radioGroup)
+                switch store.source {
+                case .eventKit: eventKitRows
+                case .graph: graphRows
+                }
+                if let problem = store.problem {
+                    Text(problem).font(.caption).foregroundStyle(.red)
+                } else {
+                    LabeledContent(
+                        "Nästa möte",
+                        value: store.nextMeeting.map { "\($0.title), \(Format.when($0.start))" } ?? "Inget de närmaste 12 timmarna"
+                    )
+                }
+            }
+
+            Section("Nedräkning") {
+                Picker("Visa nedräkningen", selection: $store.leadSeconds) {
+                    Text("30 sekunder före").tag(30)
+                    Text("1 minut före").tag(60)
+                    Text("2 minuter före").tag(120)
+                    Text("5 minuter före").tag(300)
+                }
+                Button("Visa testnedräkning") { store.startDemo() }
+            }
+
+            Section("App") {
+                Toggle("Starta med macOS", isOn: Binding(get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) }))
+                if store.launchAtLoginNeedsApproval {
+                    Button("Godkänn under Inloggningsobjekt…") { SMAppService.openSystemSettingsLoginItems() }
+                }
+                if let error = store.launchAtLoginError {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                }
+                Toggle("Visa ikon i menyraden", isOn: $store.showMenuBarIcon)
+                if !store.showMenuBarIcon {
+                    Text("Öppna MeetingIsland igen (t.ex. via Spotlight) för att komma tillbaka hit.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 500, height: 580)
+    }
+
+    @ViewBuilder private var eventKitRows: some View {
+        switch store.calendarAccess {
+        case .fullAccess:
+            Label("Åtkomst till Kalender är beviljad", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+        case .notDetermined:
+            Button("Ge åtkomst till Kalender") { store.requestCalendarAccess() }
+        default:
+            Button("Öppna Integritet och säkerhet → Kalendrar…") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+        }
+        Text("Visar möten från alla kalendrar i appen Kalender. Lägg till jobbkontot under Systeminställningar → Internetkonton → Microsoft Exchange så kommer Outlook-mötena med.")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private var graphRows: some View {
+        TextField("Application (client) ID", text: $store.graphClientID, prompt: Text("00000000-0000-0000-0000-000000000000"))
+            .disabled(store.graphSignedIn)
+        TextField("Directory (tenant) ID", text: $store.graphTenant, prompt: Text("organizations"))
+            .disabled(store.graphSignedIn)
+        if store.graphSignedIn {
+            LabeledContent("Inloggad som", value: store.graphAccount ?? "Microsoft-konto")
+            Button("Logga ut") { store.graphSignOut() }
+        } else {
+            Button(signingIn ? "Loggar in…" : "Logga in med Microsoft") {
+                Task { await signIn() }
+            }
+            .disabled(signingIn || !store.graphConfigIsValid)
+        }
+        Text("Kräver en app-registrering i Entra ID med plattformen ”Mobile and desktop applications”, redirect-URI meetingisland://auth och den delegerade behörigheten Calendars.Read. Steg för steg i README.")
+            .font(.caption).foregroundStyle(.secondary)
+            .textSelection(.enabled)
+    }
+
+    private func signIn() async {
+        guard let url = store.graphSignInURL() else { return }
+        signingIn = true
+        defer { signingIn = false }
+        do {
+            let callback = try await webAuthenticationSession.authenticate(
+                using: url,
+                callback: .customScheme(GraphClient.callbackScheme),
+                preferredBrowserSession: .shared,
+                additionalHeaderFields: [:]
+            )
+            await store.completeGraphSignIn(callback)
+        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+            // Closed by the user: nothing to report.
+        } catch {
+            store.reportSignInError(error)
+        }
+    }
+}

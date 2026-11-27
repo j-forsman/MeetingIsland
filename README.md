@@ -1,0 +1,68 @@
+# MeetingIsland
+
+En liten macOS-app som visar en nedräkning till höger om notchen när ett möte
+ska börja. Den sitter bredvid [AgentIsland](https://github.com/j-forsman/AgentIsland), som tar vänster
+sida med Claude-användningen. Tillsammans ser de ut som en enda ö.
+
+- Nedräkningen dyker upp 1 minut före start (30 s – 5 min går att välja). Den
+  blir orange de sista 10 sekunderna och röd med **NU** när mötet börjar. Efter
+  starten ligger den kvar i 5 minuter, eller tills du klickar Dölj.
+- Håll muspekaren över ön så syns titel, tid och plats. Har mötet en Teams-,
+  Zoom-, Meet- eller Webex-länk finns också en Anslut-knapp.
+- Heldagshändelser, inställda möten och möten du tackat nej till hoppas över.
+- Ikonen i menyraden visar nästa möte och har Testnedräkning, Inställningar och
+  Avsluta.
+
+AgentIsland ska köras med Codex avstängt, så att den bara tar vänster sida.
+
+## Bygg och kör
+
+```sh
+./run.sh            # bygger, signerar och startar .build/MeetingIsland.app
+./run.sh --install  # kopierar dessutom till ~/Applications (krävs för "Starta med macOS")
+./run.sh --demo     # startar med en testnedräkning
+swift test
+```
+
+Kräver macOS 15 eller senare och Xcode. `run.sh` signerar med din första
+"Apple Development"-identitet, så att macOS kommer ihåg kalenderbehörigheten
+mellan byggena.
+
+## Kalenderkälla
+
+Väljs i Inställningar.
+
+### macOS Kalender (enklast)
+
+Lägg till jobbkontot under **Systeminställningar → Internetkonton → Microsoft
+Exchange** och godkänn kalenderåtkomsten när MeetingIsland frågar. Möten från
+alla kalendrar i appen Kalender räknas.
+
+### Outlook via Microsoft Graph
+
+Läser kalendern direkt från Microsoft 365. Det kräver en app-registrering i
+Entra ID, som görs en gång:
+
+1. **Entra admin center → App registrations → New registration.** Namn:
+   `MeetingIsland`. Supported account types: *Accounts in this organizational
+   directory only*.
+2. **Authentication → Add a platform → Mobile and desktop applications.** Lägg
+   till `meetingisland://auth` som custom redirect URI.
+3. **API permissions → Add a permission → Microsoft Graph → Delegated
+   permissions →** `Calendars.Read`. Om användare inte får samtycka själva i er
+   tenant behövs också *Grant admin consent*.
+4. Kopiera **Application (client) ID** och **Directory (tenant) ID** från
+   Overview till MeetingIslands inställningar. Välj Outlook och klicka *Logga
+   in med Microsoft*.
+
+Inloggningen är OAuth 2.0 med authorization code och PKCE, utan klienthemlighet.
+Refresh-token sparas i inloggningsnyckelringen och kalendern hämtas varannan
+minut. *Logga ut* tar bort token.
+
+## Nätverk och data
+
+- **macOS Kalender:** inget nätverk, bara lokal läsning via EventKit.
+- **Graph:** anrop bara till `login.microsoftonline.com` och
+  `graph.microsoft.com`, med enbart läsbehörigheten `Calendars.Read`.
+- Möteslänkar öppnas bara om de är https-länkar till kända mötestjänster,
+  eftersom inbjudningar kan komma utifrån.
