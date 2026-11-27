@@ -37,7 +37,7 @@ struct SettingsView: View {
                     Text("5 minuter före").tag(300)
                 }
                 Toggle("Kaosläge de sista 5 sekunderna", isOn: $store.chaosMode)
-                Text("Ön fälls ut till ett stort blinkande kort med jättesiffror och spelar ett ljud. Klicka på kortet när du har koll.")
+                Text("Ett ljud vid 10, 7, 4 och 1 sekunder kvar, och de sista 5 sekunderna fälls ön ut till ett stort blinkande kort med jättesiffror. Klicka på kortet när du har koll.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Visa testnedräkning") { store.startDemo() }
             }

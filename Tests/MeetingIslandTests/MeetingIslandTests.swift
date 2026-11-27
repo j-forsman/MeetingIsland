@@ -47,6 +47,18 @@ final class MeetingIslandTests: XCTestCase {
         XCTAssertEqual(Countdown.stage(secondsLeft: -200), .started)
     }
 
+    func testChaosChimesEveryThirdSecondFromTen() {
+        XCTAssertNil(Countdown.chime(secondsLeft: 10.5))          // 0:11
+        XCTAssertEqual(Countdown.chime(secondsLeft: 10), 10)      // 0:10
+        XCTAssertEqual(Countdown.chime(secondsLeft: 9.2), 10)     // still 0:10
+        XCTAssertNil(Countdown.chime(secondsLeft: 9))             // 0:09
+        XCTAssertEqual(Countdown.chime(secondsLeft: 6.5), 7)
+        XCTAssertEqual(Countdown.chime(secondsLeft: 4), 4)
+        XCTAssertEqual(Countdown.chime(secondsLeft: 0.3), 1)
+        XCTAssertNil(Countdown.chime(secondsLeft: 0))             // NU: silent
+        XCTAssertNil(Countdown.chime(secondsLeft: -3))
+    }
+
     func testJoinLinkOnlyTrustsMeetingServices() {
         let teams = JoinLink.find(in: [nil, "Rum 3", "Anslut: <https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=%7b%7d>"])
         XCTAssertEqual(teams?.host(), "teams.microsoft.com")

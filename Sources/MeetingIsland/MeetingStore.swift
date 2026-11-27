@@ -41,7 +41,8 @@ final class MeetingStore: ObservableObject {
         didSet { UserDefaults.standard.set(showMenuBarIcon, forKey: "showMenuBarIcon") }
     }
     /// Off: the last five seconds flash the island. On: the island also opens
-    /// into a big flashing card and plays a sound (see isChaos).
+    /// into a big flashing card (see isChaos), and chimes from 10 seconds left
+    /// (see playChaosChimeIfDue).
     @Published var chaosMode: Bool {
         didSet { UserDefaults.standard.set(chaosMode, forKey: "chaosMode") }
     }
@@ -74,7 +75,7 @@ final class MeetingStore: ObservableObject {
     private var isFetchingGraph = false
     private var dismissed: Set<String> = []
     private var demo: Meeting?
-    private var chaosSoundPlayedFor: String?
+    private var chaosChimes: (meetingID: String, played: Set<Int>)?
     private var timers: [Timer] = []
     private var activity: NSObjectProtocol?
 
@@ -110,17 +111,24 @@ final class MeetingStore: ObservableObject {
         refresh()
     }
 
-    /// Every second: pick the meeting the island should show, and sound the
-    /// chaos alarm once per meeting when its last five seconds begin.
+    /// Every second: pick the meeting the island should show.
     func tick() {
-        let now = Date()
         let candidates = demo.map { meetings + [$0] } ?? meetings
-        let next = Countdown.meetingToShow(candidates, now: now, lead: TimeInterval(leadSeconds), dismissed: dismissed)
+        let next = Countdown.meetingToShow(candidates, now: Date(), lead: TimeInterval(leadSeconds), dismissed: dismissed)
         if next != current { current = next }
-        if let current, isChaos(current, now: now), chaosSoundPlayedFor != current.id {
-            chaosSoundPlayedFor = current.id
-            NSSound(named: NSSound.Name("Glass"))?.play()
-        }
+    }
+
+    /// Chaos mode's sound: a chime at 10, 7, 4 and 1 seconds left, each once,
+    /// until "Har koll". Called 10 times a second while the island is up, so a
+    /// chime lands on its digit.
+    func playChaosChimeIfDue(now: Date) {
+        guard chaosMode, let current, !acknowledged.contains(current.id),
+              let chime = Countdown.chime(secondsLeft: current.start.timeIntervalSince(now))
+        else { return }
+        var played = chaosChimes?.meetingID == current.id ? chaosChimes?.played ?? [] : []
+        guard played.insert(chime).inserted else { return }
+        chaosChimes = (current.id, played)
+        NSSound(named: NSSound.Name("Glass"))?.play()
     }
 
     /// Chaos mode is on, the meeting is in its last five seconds and nobody

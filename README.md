@@ -13,9 +13,10 @@ sida med Claude-användningen. Tillsammans ser de ut som en enda ö.
   Zoom-, Meet- eller Webex-länk finns också en Anslut-knapp.
 - *Har koll* i samma panel kvitterar mötet: nedräkningen fortsätter, men tyst,
   utan blinkning och utan puls vid NU. *Dölj* tar bort ön helt.
-- **Kaosläge** (av som standard, under Inställningar → Nedräkning): de sista 5
-  sekunderna fälls ön ut till ett stort blinkande kort med jättesiffror och
-  spelar ett ljud. Ett klick på kortet är samma sak som *Har koll*.
+- **Kaosläge** (av som standard, under Inställningar → Nedräkning): ett ljud
+  vid 10, 7, 4 och 1 sekunder kvar, och de sista 5 sekunderna fälls ön ut till
+  ett stort blinkande kort med jättesiffror. Ett klick på kortet är samma sak
+  som *Har koll*, som också tystar ljudet.
 - Heldagshändelser, inställda möten och möten du tackat nej till hoppas över.
 - Ikonen i menyraden visar nästa möte och har Testnedräkning, Inställningar och
   Avsluta.

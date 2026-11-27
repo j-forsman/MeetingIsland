@@ -49,6 +49,14 @@ enum Countdown {
         }
     }
 
+    /// Chaos mode's chimes: the digit shown when one is due (10, 7, 4 and 1
+    /// seconds left), else nil.
+    static func chime(secondsLeft: TimeInterval) -> Int? {
+        guard secondsLeft > 0, secondsLeft <= 10 else { return nil }
+        let shown = Int(secondsLeft.rounded(.up))
+        return [10, 7, 4, 1].contains(shown) ? shown : nil
+    }
+
     /// "1:00", "0:42", "0:01"; nil from the start on.
     static func text(secondsLeft: TimeInterval) -> String? {
         guard secondsLeft > 0 else { return nil }

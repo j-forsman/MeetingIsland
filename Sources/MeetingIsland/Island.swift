@@ -489,6 +489,7 @@ final class IslandWindowController {
 
     private func updateHover() {
         defer { updateMouseHandling() }
+        store.playChaosChimeIfDue(now: Date())
         guard let screen = NSScreen.island else { return }
         let mouse = NSEvent.mouseLocation
         let notch = screen.islandNotchSize
