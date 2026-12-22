@@ -1,8 +1,9 @@
 # MeetingIsland
 
 En liten macOS-app som visar en nedräkning till höger om notchen när ett möte
-ska börja. Den sitter bredvid [AgentIsland](https://github.com/j-forsman/AgentIsland), som tar vänster
-sida med Claude-användningen. Tillsammans ser de ut som en enda ö.
+ska börja. Den fungerar fristående, men är gjord för att sitta bredvid
+AgentIsland (en separat app som inte är publik), som tar vänster sida med
+Claude-användningen. Tillsammans ser de ut som en enda ö.
 
 - Nedräkningen dyker upp 1 minut före start (30 s – 5 min går att välja). Den
   blir orange vid 0:30 och röd vid 0:15, och de sista 5 sekunderna blinkar hela
@@ -32,7 +33,7 @@ sida med Claude-användningen. Tillsammans ser de ut som en enda ö.
   på ett med länk för att ansluta, även om du dolt det på ön. Ikonen byter till
   ett utropstecken när kalendern inte går att läsa.
 
-AgentIsland ska köras med Codex avstängt, så att den bara tar vänster sida.
+Använder du AgentIsland ska den köras med Codex avstängt, så att den bara tar vänster sida.
 
 ## Bygg och kör
 
@@ -86,3 +87,7 @@ minut. *Logga ut* tar bort token.
 - Möteslänkar öppnas bara om de är https-länkar till kända mötestjänster,
   eftersom inbjudningar kan komma utifrån. Teams-länkar görs först därefter om
   till `msteams:`, och bara om de leder till ett möte.
+
+## Licens
+
+[MIT](LICENSE)

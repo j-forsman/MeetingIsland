@@ -145,6 +145,44 @@ final class MeetingIslandTests: XCTestCase {
         ]))
     }
 
+    func testOnlyJoinPagesCountAsMeetings() {
+        func isMeeting(_ link: String) -> Bool { URL(string: link).map(JoinLink.isMeeting) ?? false }
+        for link in [
+            "https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=%7b%7d",
+            "https://teams.microsoft.com/l/meetup-join/19%253ameeting_abc%2540thread.v2/0",
+            "https://teams.microsoft.com:443/meet/123?p=AbC",
+            "https://teams.live.com/meet/123",
+            "https://teams.cloud.microsoft/meet/123",
+            "https://events.teams.microsoft.com/event/abc@def",
+            "https://us02web.zoom.us/j/123?pwd=abc",
+            "https://zoom.us/my/anna",
+            "https://meet.google.com/abc-defg-hij",
+            "https://contoso.webex.com/contoso/j.php?MTID=m123",
+            "https://whereby.com/anna"
+        ] {
+            XCTAssertTrue(isMeeting(link), link)
+        }
+        for link in [
+            "https://teams.microsoft.com/l/auth/signoutdialog",
+            "https://teams.microsoft.com/l/meetup-join/../auth/signoutdialog",
+            "https://teams.microsoft.com/l/meetup-join/%2e%2e/auth/signoutdialog",
+            "https://teams.microsoft.com/l/meetup-join/%252e%252e/chat",
+            "https://teams.microsoft.com/l/meetup-join/%25252e%25252e/chat",
+            "https://zoom.us/signout",
+            "https://evil.example%2F.zoom.us/j/123",
+            "https://evil.example%23.meet.google.com/abc",
+            "https://evil.example@zoom.us/j/123",
+            "https://zoom.us:8443/j/123"
+        ] {
+            XCTAssertFalse(isMeeting(link), link)
+        }
+        // A page that isn't a meeting doesn't hide the join link after it.
+        XCTAssertEqual(
+            JoinLink.find(in: ["https://zoom.us/u/abc https://zoom.us/j/123"])?.absoluteString,
+            "https://zoom.us/j/123"
+        )
+    }
+
     func testTeamsLinksOpenInTheApp() {
         func app(_ link: String) -> String? { URL(string: link).flatMap(JoinLink.teamsAppURL)?.absoluteString }
         XCTAssertEqual(app("https://teams.microsoft.com/meet/1234567890?p=AbC123"), "msteams:/meet/1234567890?p=AbC123")
@@ -159,7 +197,8 @@ final class MeetingIslandTests: XCTestCase {
             "https://teams.microsoft.com.evil.example/meet/123",
             "https://teams.microsoft.com/l/auth/signoutdialog",
             "https://teams.microsoft.com/l/meetup-join/../auth/signoutdialog",
-            "https://teams.microsoft.com/l/meetup-join/%2e%2e/auth/signoutdialog"
+            "https://teams.microsoft.com/l/meetup-join/%2e%2e/auth/signoutdialog",
+            "https://teams.microsoft.com/l/meetup-join/%252e%252e/chat"
         ] {
             XCTAssertNil(app(other), other)
         }
