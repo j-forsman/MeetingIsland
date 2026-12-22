@@ -77,7 +77,12 @@ enum JoinLink {
     static func find(in texts: [String?]) -> URL? {
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
         for text in texts.compactMap({ $0 }) {
+            // Plain-text invites write links as `text<href>`. When the text is
+            // itself a URL (newer Teams invites: "Anslut till: https://…/meet/…?p=…")
+            // the detector would run on into the href, so split at the brackets.
             let text = text.replacingOccurrences(of: "&amp;", with: "&")
+                .replacingOccurrences(of: "<", with: " ")
+                .replacingOccurrences(of: ">", with: " ")
             for match in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
                 if let url = match.url.map(unwrappingSafeLinks), isMeeting(url) { return url }
             }

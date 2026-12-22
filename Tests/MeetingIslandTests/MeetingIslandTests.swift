@@ -66,6 +66,11 @@ final class MeetingIslandTests: XCTestCase {
             JoinLink.find(in: ["https://eur02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fus02web.zoom.us%2Fj%2F123&data=x"])?.absoluteString,
             "https://us02web.zoom.us/j/123"
         )
+        // Link text that is itself a URL, followed by its Safe Links href.
+        XCTAssertEqual(
+            JoinLink.find(in: ["Anslut till: https://teams.microsoft.com/meet/1234567890?p=AbC123<https://eur02.safelinks.protection.outlook.com/ap/t-1/?url=https%3A%2F%2Fteams.microsoft.com%2Fmeet%2F1234567890%3Fp%3DAbC123&data=x>\r\nMötes-ID"])?.absoluteString,
+            "https://teams.microsoft.com/meet/1234567890?p=AbC123"
+        )
         XCTAssertNil(JoinLink.find(in: [
             "http://teams.microsoft.com/l/x",
             "https://evil.example/teams.microsoft.com",
