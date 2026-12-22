@@ -95,6 +95,13 @@ enum JoinLink {
         "zoom.us", "meet.google.com", "webex.com", "whereby.com"
     ]
 
+    /// What a join link's path starts with, for services that also have pages an
+    /// invite shouldn't get to open (Teams runs commands from links).
+    // ponytail: Meet, Webex and Whereby take any path; their join links have no
+    // fixed form, and a missed link is worse than a page on their own site.
+    private static let teamsPaths = ["/l/meetup-join/", "/meet/", "/convene/", "/event/", "/registration/"]
+    private static let zoomPaths = ["/j/", "/w/", "/s/", "/my/", "/wc/", "/ej/", "/ejl/", "/meeting/register/", "/webinar/register/"]
+
     static func find(in texts: [String?]) -> URL? {
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
         for text in texts.compactMap({ $0 }) {
@@ -112,18 +119,35 @@ enum JoinLink {
     }
 
     static func isMeeting(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "https", let host = url.host()?.lowercased() else { return false }
-        return hosts.contains { host == $0 || host.hasSuffix("." + $0) }
+        // An escaped host, a user name or a port is never in a real join link,
+        // but can make the browser read the address differently than we do.
+        guard url.scheme?.lowercased() == "https", let host = url.host()?.lowercased(), !host.contains("%"),
+              url.user() == nil, url.password() == nil, [nil, 443].contains(url.port),
+              let service = hosts.first(where: { host == $0 || host.hasSuffix("." + $0) })
+        else { return false }
+        let path = fullyDecoded(url.path(percentEncoded: true)).lowercased()
+        guard !path.contains("..") else { return false }
+        if service.hasPrefix("teams.") { return teamsPaths.contains(where: path.hasPrefix) }
+        if service == "zoom.us" { return zoomPaths.contains(where: path.hasPrefix) }
+        return true
+    }
+
+    /// Decodes until nothing changes, so `%252e` can't hide a dot from us that
+    /// the receiving app then finds.
+    private static func fullyDecoded(_ text: String) -> String {
+        var text = text
+        while let decoded = text.removingPercentEncoding, decoded != text { text = decoded }
+        return text
     }
 
     /// The same Teams meeting as an `msteams:` link, which opens the app without
     /// the browser's "Open Teams?" page; nil for anything else. The form is the
     /// one that page itself hands to the Mac app. Only the two meeting paths
-    /// qualify, and no `..`: other `msteams:` links run commands in Teams.
+    /// qualify (isMeeting rejects `..`): other `msteams:` links run commands in Teams.
     static func teamsAppURL(_ url: URL) -> URL? {
         guard isMeeting(url), url.host()?.lowercased() == "teams.microsoft.com",
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              ["/meet/", "/l/meetup-join/"].contains(where: parts.path.hasPrefix), !parts.path.contains("..")
+              ["/meet/", "/l/meetup-join/"].contains(where: parts.path.hasPrefix)
         else { return nil }
         return URL(string: "msteams:" + parts.percentEncodedPath + (parts.percentEncodedQuery.map { "?" + $0 } ?? ""))
     }
