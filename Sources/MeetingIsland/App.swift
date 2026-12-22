@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var island: IslandWindowController?
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
-    private var iconObserver: AnyCancellable?
+    private var iconObservers: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -33,14 +33,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         island = IslandWindowController(store: store)
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "calendar.badge.clock", accessibilityDescription: "MeetingIsland")
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
         statusItem = item
-        iconObserver = store.$showMenuBarIcon.sink { [weak self] show in
-            MainActor.assumeIsolated { self?.statusItem?.isVisible = show }
-        }
+        store.$showMenuBarIcon
+            .sink { [weak self] show in MainActor.assumeIsolated { self?.statusItem?.isVisible = show } }
+            .store(in: &iconObservers)
+        // Without meetings to read there are no countdowns either, and nothing
+        // else would show it: say so in the menu bar.
+        store.$problem
+            .removeDuplicates()
+            .sink { [weak self] problem in
+                MainActor.assumeIsolated {
+                    let button = self?.statusItem?.button
+                    button?.image = Self.menuBarIcon(problem: problem)
+                    button?.toolTip = problem
+                }
+            }
+            .store(in: &iconObservers)
 
         store.start()
         if CommandLine.arguments.contains("--demo") { store.startDemo() }
@@ -55,10 +66,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let status = store.problem
-            ?? store.nextMeeting.map { "Nästa: \($0.title), \(Format.when($0.start))" }
-            ?? "Inga möten de närmaste 12 timmarna"
-        menu.addItem(NSMenuItem(title: status.count > 80 ? String(status.prefix(79)) + "…" : status, action: nil, keyEquivalent: ""))
+        let ahead = store.meetingsAhead
+        if let problem = store.problem {
+            menu.addItem(NSMenuItem(title: Format.shortened(problem, to: 80), action: nil, keyEquivalent: ""))
+        } else if ahead.isEmpty {
+            menu.addItem(NSMenuItem(title: "Inga möten de närmaste 12 timmarna", action: nil, keyEquivalent: ""))
+        }
+        if !ahead.isEmpty {
+            let canJoin = ahead.contains { $0.joinURL != nil }
+            menu.addItem(.sectionHeader(title: canJoin ? "Möten – klicka för att ansluta" : "Möten"))
+            ahead.forEach { menu.addItem(meetingItem($0, now: Date())) }
+        }
         menu.addItem(.separator())
         menu.addItem(item("Visa testnedräkning", #selector(startDemo)))
         menu.addItem(item("Inställningar…", #selector(showSettings), key: ","))
@@ -66,10 +84,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(NSMenuItem(title: "Avsluta MeetingIsland", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
+    /// A meeting's row: a click joins it. Without a link it is only information.
+    func meetingItem(_ meeting: Meeting, now: Date) -> NSMenuItem {
+        let title = Format.menuTitle(meeting, now: now)
+        guard meeting.joinURL != nil else { return NSMenuItem(title: title, action: nil, keyEquivalent: "") }
+        let item = item(title, #selector(joinMeeting))
+        item.image = NSImage(systemSymbolName: "video", accessibilityDescription: "Anslut")
+        item.representedObject = meeting
+        return item
+    }
+
+    static func menuBarIcon(problem: String?) -> NSImage? {
+        problem == nil
+            ? NSImage(systemSymbolName: "calendar.badge.clock", accessibilityDescription: "MeetingIsland")
+            : NSImage(systemSymbolName: "calendar.badge.exclamationmark", accessibilityDescription: "MeetingIsland: kan inte läsa kalendern")
+    }
+
     private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
         item.target = self
         return item
+    }
+
+    @objc private func joinMeeting(_ sender: NSMenuItem) {
+        if let meeting = sender.representedObject as? Meeting { store.join(meeting) }
     }
 
     @objc private func startDemo() {

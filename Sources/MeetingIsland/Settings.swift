@@ -3,6 +3,29 @@ import EventKit
 import ServiceManagement
 import SwiftUI
 
+/// Which macOS calendars count, one switch each.
+struct CalendarPicker: View {
+    let calendars: [CalendarInfo]
+    @Binding var hidden: Set<String>
+    @State var isExpanded = false
+
+    var body: some View {
+        DisclosureGroup("Kalendrar som räknas (\(calendars.filter { !hidden.contains($0.id) }.count) av \(calendars.count))", isExpanded: $isExpanded) {
+            ForEach(calendars) { calendar in
+                Toggle(isOn: Binding(
+                    get: { !hidden.contains(calendar.id) },
+                    set: { counts in
+                        if counts { hidden.remove(calendar.id) } else { hidden.insert(calendar.id) }
+                    }
+                )) {
+                    Text(calendar.title)
+                    Text(calendar.account)
+                }
+            }
+        }
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject private var store: MeetingStore
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
@@ -36,13 +59,22 @@ struct SettingsView: View {
                     Text("2 minuter före").tag(120)
                     Text("5 minuter före").tag(300)
                 }
+                Picker("Möten på plats", selection: $store.inPersonLeadSeconds) {
+                    Text("Som andra möten").tag(0)
+                    Text("5 minuter före").tag(300)
+                    Text("10 minuter före").tag(600)
+                    Text("15 minuter före").tag(900)
+                }
+                Text("På plats är möten som har en plats men ingen möteslänk.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Kaosläge de sista 5 sekunderna", isOn: $store.chaosMode)
-                Text("Ett ljud vid 10, 7, 4 och 1 sekunder kvar, och de sista 5 sekunderna fälls ön ut till ett stort blinkande kort med jättesiffror. Klicka på kortet när du har koll.")
+                Text("Ett ljud vid 10, 7, 4 och 1 sekunder kvar, och de sista 5 sekunderna fälls ön ut till ett stort blinkande kort med jättesiffror. Klicka på kortet när du har koll. Ljudet hoppas över när mikrofonen används, till exempel i ett samtal.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Visa testnedräkning") { store.startDemo() }
             }
 
             Section("App") {
+                Toggle("Öppna Teams-möten direkt i Teams-appen", isOn: $store.opensTeamsApp)
                 Toggle("Starta med macOS", isOn: Binding(get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) }))
                 if store.launchAtLoginNeedsApproval {
                     Button("Godkänn under Inloggningsobjekt…") { SMAppService.openSystemSettingsLoginItems() }
@@ -52,13 +84,13 @@ struct SettingsView: View {
                 }
                 Toggle("Visa ikon i menyraden", isOn: $store.showMenuBarIcon)
                 if !store.showMenuBarIcon {
-                    Text("Öppna MeetingIsland igen (t.ex. via Spotlight) för att komma tillbaka hit.")
+                    Text("Öppna MeetingIsland igen (t.ex. via Spotlight) för att komma tillbaka hit. Utan ikonen syns det inte om kalendern slutar gå att läsa.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 500, height: 640)
+        .frame(width: 500, height: 780)
     }
 
     @ViewBuilder private var eventKitRows: some View {
@@ -66,6 +98,7 @@ struct SettingsView: View {
         case .fullAccess:
             Label("Åtkomst till Kalender är beviljad", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
+            CalendarPicker(calendars: store.calendars, hidden: $store.hiddenCalendars)
         case .notDetermined:
             Button("Ge åtkomst till Kalender") { store.requestCalendarAccess() }
         default:
@@ -75,7 +108,7 @@ struct SettingsView: View {
                 }
             }
         }
-        Text("Visar möten från alla kalendrar i appen Kalender. Lägg till jobbkontot under Systeminställningar → Internetkonton → Microsoft Exchange så kommer Outlook-mötena med.")
+        Text("Visar möten från kalendrarna i appen Kalender, utom tid som är markerad som ledig. Lägg till jobbkontot under Systeminställningar → Internetkonton → Microsoft Exchange så kommer Outlook-mötena med.")
             .font(.caption).foregroundStyle(.secondary)
     }
 

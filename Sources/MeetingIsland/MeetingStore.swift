@@ -22,6 +22,8 @@ enum CalendarSource: String, CaseIterable, Identifiable {
 @MainActor
 final class MeetingStore: ObservableObject {
     static let leadChoices = [30, 60, 120, 300]
+    /// 0: the same lead as other meetings.
+    static let inPersonLeadChoices = [0, 300, 600, 900]
 
     @Published var source: CalendarSource {
         didSet {
@@ -35,6 +37,27 @@ final class MeetingStore: ObservableObject {
         didSet {
             UserDefaults.standard.set(leadSeconds, forKey: "leadSeconds")
             tick()
+        }
+    }
+    /// The lead for meetings with a place but no link (see Meeting.isInPerson).
+    @Published var inPersonLeadSeconds: Int {
+        didSet {
+            UserDefaults.standard.set(inPersonLeadSeconds, forKey: "inPersonLeadSeconds")
+            tick()
+        }
+    }
+    /// Join Teams meetings in the Teams app, without the browser in between.
+    /// Off until it has been seen to join a real meeting.
+    @Published var opensTeamsApp: Bool {
+        didSet { UserDefaults.standard.set(opensTeamsApp, forKey: "opensTeamsApp") }
+    }
+    /// macOS calendars whose events get no countdown. The hidden ones are what's
+    /// saved, so a new calendar counts, and so does one whose identifier changed
+    /// after a full sync: a countdown too many beats a missed meeting.
+    @Published var hiddenCalendars: Set<String> {
+        didSet {
+            UserDefaults.standard.set(hiddenCalendars.sorted(), forKey: "hiddenCalendars")
+            refresh()
         }
     }
     @Published var showMenuBarIcon: Bool {
@@ -57,9 +80,12 @@ final class MeetingStore: ObservableObject {
     }
 
     @Published private(set) var meetings: [Meeting] = []
+    /// The calendars in macOS Calendar, for the picker in Settings.
+    @Published private(set) var calendars: [CalendarInfo] = []
     /// The meeting the island shows right now, if any.
     @Published private(set) var current: Meeting?
-    /// Why meetings can't be read right now; shown in Settings and the menu.
+    /// Why meetings can't be read right now; shown in Settings and the menu,
+    /// and as a warning icon in the menu bar.
     @Published private(set) var problem: String?
     @Published private(set) var calendarAccess = EKEventStore.authorizationStatus(for: .event)
     @Published private(set) var launchAtLoginError: String?
@@ -74,6 +100,8 @@ final class MeetingStore: ObservableObject {
     private var askedForCalendarAccess = false
     private var isFetchingGraph = false
     private var dismissed: Set<String> = []
+    /// Hidden while still in their longer in-person lead (see hide).
+    private var hiddenEarly: Set<String> = []
     private var demo: Meeting?
     private var chaosChimes: (meetingID: String, played: Set<Int>)?
     private var timers: [Timer] = []
@@ -84,6 +112,10 @@ final class MeetingStore: ObservableObject {
         source = CalendarSource(rawValue: defaults.string(forKey: "source") ?? "") ?? .eventKit
         let lead = defaults.integer(forKey: "leadSeconds")
         leadSeconds = Self.leadChoices.contains(lead) ? lead : 60
+        let inPersonLead = defaults.object(forKey: "inPersonLeadSeconds") as? Int ?? 900
+        inPersonLeadSeconds = Self.inPersonLeadChoices.contains(inPersonLead) ? inPersonLead : 900
+        opensTeamsApp = defaults.object(forKey: "opensTeamsApp") as? Bool ?? false
+        hiddenCalendars = Set(defaults.stringArray(forKey: "hiddenCalendars") ?? [])
         showMenuBarIcon = defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true
         chaosMode = defaults.bool(forKey: "chaosMode")
         graphClientID = defaults.string(forKey: "graphClientID") ?? ""
@@ -114,13 +146,24 @@ final class MeetingStore: ObservableObject {
     /// Every second: pick the meeting the island should show.
     func tick() {
         let candidates = demo.map { meetings + [$0] } ?? meetings
-        let next = Countdown.meetingToShow(candidates, now: Date(), lead: TimeInterval(leadSeconds), dismissed: dismissed)
+        let next = Countdown.meetingToShow(candidates, now: Date(), dismissed: dismissed, lead: lead(for:))
         if next != current { current = next }
     }
 
+    /// How long before its start a meeting shows up.
+    func lead(for meeting: Meeting) -> TimeInterval {
+        let early = meeting.isInPerson && !hiddenEarly.contains(meeting.id)
+        return TimeInterval(early ? max(leadSeconds, inPersonLeadSeconds) : leadSeconds)
+    }
+
+    func clashes(with meeting: Meeting) -> [Meeting] {
+        Countdown.clashes(with: meeting, in: meetings, dismissed: dismissed)
+    }
+
     /// Chaos mode's sound: a chime at 10, 7, 4 and 1 seconds left, each once,
-    /// until "Har koll". Called 10 times a second while the island is up, so a
-    /// chime lands on its digit.
+    /// until "Har koll". Skipped while the microphone is in use, so it doesn't
+    /// chime into a call; the card still flashes. Called 10 times a second while
+    /// the island is up, so a chime lands on its digit.
     func playChaosChimeIfDue(now: Date) {
         guard chaosMode, let current, !acknowledged.contains(current.id),
               let chime = Countdown.chime(secondsLeft: current.start.timeIntervalSince(now))
@@ -128,7 +171,7 @@ final class MeetingStore: ObservableObject {
         var played = chaosChimes?.meetingID == current.id ? chaosChimes?.played ?? [] : []
         guard played.insert(chime).inserted else { return }
         chaosChimes = (current.id, played)
-        NSSound(named: NSSound.Name("Glass"))?.play()
+        if !Microphone.isInUse { NSSound(named: NSSound.Name("Glass"))?.play() }
     }
 
     /// Chaos mode is on, the meeting is in its last five seconds and nobody
@@ -155,7 +198,8 @@ final class MeetingStore: ObservableObject {
             calendarAccess = access
             switch calendarAccess {
             case .fullAccess:
-                meetings = EventKitSource.meetings(in: eventStore, from: from, to: to)
+                calendars = EventKitSource.calendars(in: eventStore)
+                meetings = EventKitSource.meetings(in: eventStore, from: from, to: to, hidden: hiddenCalendars)
                 problem = nil
             case .notDetermined:
                 meetings = []
@@ -217,12 +261,27 @@ final class MeetingStore: ObservableObject {
         return meetings.filter { $0.start > now }.min { $0.start < $1.start }
     }
 
+    /// Ongoing and coming meetings, for the menu. Dismissed ones are included:
+    /// the menu is the way back to their links.
+    var meetingsAhead: [Meeting] {
+        let now = Date()
+        return meetings.filter { $0.end > now }.sorted { ($0.start, $0.id) < ($1.start, $1.id) }
+    }
+
     func startDemo() {
         let start = Date().addingTimeInterval(TimeInterval(leadSeconds))
         demo = Meeting(
             id: "demo-\(UUID().uuidString)", title: "Testmöte", start: start,
-            end: start.addingTimeInterval(30 * 60), location: "Exempelrummet", joinURL: nil
+            end: start.addingTimeInterval(30 * 60), location: nil, joinURL: nil
         )
+        tick()
+    }
+
+    /// "Dölj": gone for good, except for a meeting in person that is on screen
+    /// early. That one comes back for the usual countdown.
+    func hide(_ meeting: Meeting) {
+        guard meeting.start.timeIntervalSinceNow > TimeInterval(leadSeconds) else { return dismiss(meeting) }
+        hiddenEarly.insert(meeting.id)
         tick()
     }
 
@@ -237,8 +296,13 @@ final class MeetingStore: ObservableObject {
     }
 
     func join(_ meeting: Meeting) {
-        if let url = meeting.joinURL { NSWorkspace.shared.open(url) }
-        dismiss(meeting)
+        if let url = meeting.joinURL {
+            let app = opensTeamsApp ? JoinLink.teamsAppURL(url) : nil
+            let opened = app.map { NSWorkspace.shared.urlForApplication(toOpen: $0) != nil && NSWorkspace.shared.open($0) } ?? false
+            if !opened { NSWorkspace.shared.open(url) }
+        }
+        // From the menu a meeting can be opened hours ahead: keep that countdown.
+        if meeting.start.timeIntervalSinceNow <= Countdown.joinedWindow { dismiss(meeting) }
     }
 
     // MARK: Microsoft Graph sign-in
@@ -306,13 +370,29 @@ final class MeetingStore: ObservableObject {
     }
 }
 
+/// One macOS calendar, for the picker in Settings.
+struct CalendarInfo: Equatable, Identifiable {
+    let id: String
+    let title: String
+    let account: String
+}
+
 /// macOS Calendar via EventKit: whatever accounts are added in System Settings
 /// (an Exchange account brings the Outlook calendar along).
 enum EventKitSource {
-    static func meetings(in store: EKEventStore, from: Date, to: Date) -> [Meeting] {
+    static func calendars(in store: EKEventStore) -> [CalendarInfo] {
+        store.calendars(for: .event)
+            .map { CalendarInfo(id: $0.calendarIdentifier, title: $0.title, account: $0.source?.title ?? "") }
+            .sorted { ($0.account, $0.title, $0.id) < ($1.account, $1.title, $1.id) }
+    }
+
+    /// Without all-day, cancelled and declined events, time marked as free, and
+    /// events in `hidden` calendars.
+    static func meetings(in store: EKEventStore, from: Date, to: Date, hidden: Set<String>) -> [Meeting] {
         let predicate = store.predicateForEvents(withStart: from, end: to, calendars: nil)
         return store.events(matching: predicate).compactMap { event in
-            guard !event.isAllDay, event.status != .canceled,
+            guard !event.isAllDay, event.status != .canceled, event.availability != .free,
+                  !hidden.contains(event.calendar?.calendarIdentifier ?? ""),
                   event.attendees?.first(where: \.isCurrentUser)?.participantStatus != .declined,
                   let start = event.startDate, let end = event.endDate
             else { return nil }

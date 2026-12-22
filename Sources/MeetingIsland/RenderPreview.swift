@@ -23,27 +23,54 @@ enum RenderPreview {
             ("island_chaos", 3, true, true)
         ]
         for state in states {
-            let view = IslandView(
+            drawIsland(IslandView(
                 meeting: meeting, now: start.addingTimeInterval(-state.secondsLeft), lead: 60,
                 expanded: state.expanded, chaos: state.chaos
+            ), state.name, dir)
+        }
+        // A clash, with the widest countdown there is.
+        let clash = Meeting(id: "clash", title: "Budgetgenomgång med ekonomi", start: start, end: meeting.end, location: nil, joinURL: nil)
+        for expanded in [false, true] {
+            drawIsland(
+                IslandView(meeting: meeting, now: start.addingTimeInterval(-900), lead: 900, expanded: expanded, clashes: [clash]),
+                expanded ? "island_clash_expanded" : "island_clash_collapsed", dir
             )
-                .islandSurface(expanded: state.expanded)
-                .padding(24)
-                .background(Color(red: 0.15, green: 0.45, blue: 0.80))
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 2
-            write(renderer.nsImage?.tiffRepresentation, "\(state.name).png", dir)
         }
 
-        // Form is scroll-backed, which ImageRenderer draws blank: use a real window.
+        drawWindow(SettingsView().environmentObject(MeetingStore()), "settings", dir)
+        // On its own: Settings shows it only with calendar access.
+        let calendars = [
+            CalendarInfo(id: "1", title: "Kalender", account: "Exchange"),
+            CalendarInfo(id: "2", title: "Anna Andersson", account: "Exchange"),
+            CalendarInfo(id: "3", title: "Privat", account: "iCloud")
+        ]
+        drawWindow(
+            Form { CalendarPicker(calendars: calendars, hidden: .constant(["2"]), isExpanded: true) }
+                .formStyle(.grouped).frame(width: 500, height: 260),
+            "settings_calendars", dir
+        )
+    }
+
+    private static func drawIsland(_ island: IslandView, _ name: String, _ dir: String) {
+        let view = island
+            .islandSurface(expanded: island.expanded)
+            .padding(24)
+            .background(Color(red: 0.15, green: 0.45, blue: 0.80))
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        write(renderer.nsImage?.tiffRepresentation, "\(name).png", dir)
+    }
+
+    /// Form is scroll-backed, which ImageRenderer draws blank: use a real window.
+    private static func drawWindow(_ content: some View, _ name: String, _ dir: String) {
         let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 500, height: 580), styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = NSHostingView(rootView: SettingsView().environmentObject(MeetingStore()))
+        window.contentView = NSHostingView(rootView: content)
         window.orderFrontRegardless()
         let deadline = Date().addingTimeInterval(0.6)
         while Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         if let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
             view.cacheDisplay(in: view.bounds, to: rep)
-            write(rep.tiffRepresentation, "settings.png", dir)
+            write(rep.tiffRepresentation, "\(name).png", dir)
         }
     }
 

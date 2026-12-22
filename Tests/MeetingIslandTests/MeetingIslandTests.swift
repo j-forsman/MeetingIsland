@@ -4,13 +4,17 @@ import XCTest
 final class MeetingIslandTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func meeting(_ id: String, startsIn seconds: TimeInterval, minutes: Double = 30) -> Meeting {
+    private func meeting(_ id: String, startsIn seconds: TimeInterval, minutes: Double = 30, location: String? = nil, link: String? = nil) -> Meeting {
         let start = now.addingTimeInterval(seconds)
-        return Meeting(id: id, title: id, start: start, end: start.addingTimeInterval(minutes * 60), location: nil, joinURL: nil)
+        return Meeting(
+            id: id, title: id, start: start, end: start.addingTimeInterval(minutes * 60),
+            location: location, joinURL: link.flatMap(URL.init(string:))
+        )
     }
 
+    /// One minute's lead, 15 for meetings in person.
     private func shown(_ meetings: [Meeting], dismissed: Set<String> = []) -> String? {
-        Countdown.meetingToShow(meetings, now: now, lead: 60, dismissed: dismissed)?.id
+        Countdown.meetingToShow(meetings, now: now, dismissed: dismissed) { $0.isInPerson ? 900 : 60 }?.id
     }
 
     func testPicksTheMeetingInsideTheWindow() {
@@ -24,6 +28,63 @@ final class MeetingIslandTests: XCTestCase {
         // Same start: the pick must not depend on the order the source returned.
         XCTAssertEqual(shown([meeting("b", startsIn: 30), meeting("a", startsIn: 30)]), "b")
         XCTAssertEqual(shown([meeting("a", startsIn: 30), meeting("b", startsIn: 30)]), "b")
+    }
+
+    func testInPersonMeetingsShowEarlierWithoutHidingOthers() {
+        func room(_ seconds: TimeInterval) -> Meeting { meeting("room", startsIn: seconds, location: "Rum 3") }
+        XCTAssertEqual(shown([room(900)]), "room")
+        XCTAssertNil(shown([room(901)]))
+        // An online meeting before it keeps its countdown and its NU, then the room is back.
+        XCTAssertEqual(shown([room(330), meeting("online", startsIn: 30)]), "online")
+        XCTAssertEqual(shown([room(300), meeting("online", startsIn: 0)]), "online")
+        XCTAssertEqual(shown([room(140), meeting("online", startsIn: -160)]), "room")
+        // Same start: the one already on screen stays, whatever its id.
+        XCTAssertEqual(shown([room(60), meeting("z", startsIn: 60)]), "room")
+
+        XCTAssertFalse(meeting("hybrid", startsIn: 0, location: "Rum 3", link: "https://teams.microsoft.com/meet/1").isInPerson)
+        XCTAssertFalse(meeting("nowhere", startsIn: 0).isInPerson)
+        XCTAssertFalse(meeting("other service", startsIn: 0, location: "https://meet.example/1").isInPerson)
+    }
+
+    @MainActor
+    func testHidingAnInPersonMeetingEarlyKeepsTheUsualCountdown() {
+        let store = MeetingStore()
+        let start = Date().addingTimeInterval(600)
+        let room = Meeting(id: "room", title: "room", start: start, end: start.addingTimeInterval(1800), location: "Rum 3", joinURL: nil)
+        func isShown(secondsBefore: TimeInterval) -> Bool {
+            Countdown.meetingToShow([room], now: start.addingTimeInterval(-secondsBefore), dismissed: [], lead: store.lead(for:)) != nil
+        }
+        XCTAssertTrue(isShown(secondsBefore: 600))
+        store.hide(room)
+        XCTAssertFalse(isShown(secondsBefore: 600))
+        XCTAssertTrue(isShown(secondsBefore: TimeInterval(store.leadSeconds)))
+    }
+
+    func testClashesAreOtherMeetingsWithTheSameStart() {
+        let current = meeting("a", startsIn: 30)
+        let copy = Meeting(id: "a2", title: "a", start: current.start, end: current.end, location: nil, joinURL: nil)
+        let all = [current, copy, meeting("b", startsIn: 30), meeting("c", startsIn: 30), meeting("later", startsIn: 31)]
+        XCTAssertEqual(Countdown.clashes(with: current, in: all, dismissed: ["c"]).map(\.id), ["b"])
+    }
+
+    @MainActor
+    func testMenuRowsJoinOnlyWithALink() {
+        let app = AppDelegate()
+        let online = meeting("online", startsIn: 60, link: "https://teams.microsoft.com/meet/1")
+        let row = app.meetingItem(online, now: now)
+        XCTAssertNotNil(row.action)
+        XCTAssertEqual(row.representedObject as? Meeting, online)
+        XCTAssertNil(app.meetingItem(meeting("room", startsIn: 60), now: now).action)
+        // A missing symbol name would leave an empty spot in the menu bar.
+        XCTAssertNotNil(AppDelegate.menuBarIcon(problem: nil))
+        XCTAssertNotNil(AppDelegate.menuBarIcon(problem: "x"))
+    }
+
+    func testMenuTitles() {
+        let ongoing = meeting("Sprint", startsIn: -60)
+        XCTAssertEqual(Format.menuTitle(ongoing, now: now), "Pågår till \(Format.when(ongoing.end))  Sprint")
+        let next = meeting(String(repeating: "x", count: 60), startsIn: 60)
+        XCTAssertEqual(Format.menuTitle(next, now: now), "\(Format.when(next.start))  \(String(repeating: "x", count: 49))…")
     }
 
     func testCountdownText() {
@@ -59,6 +120,11 @@ final class MeetingIslandTests: XCTestCase {
         XCTAssertNil(Countdown.chime(secondsLeft: -3))
     }
 
+    func testCoreAudioListsProcesses() {
+        // Empty means the question failed, and chimes would sound in every call.
+        XCTAssertFalse(Microphone.processes.isEmpty)
+    }
+
     func testJoinLinkOnlyTrustsMeetingServices() {
         let teams = JoinLink.find(in: [nil, "Rum 3", "Anslut: <https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=%7b%7d>"])
         XCTAssertEqual(teams?.host(), "teams.microsoft.com")
@@ -79,6 +145,26 @@ final class MeetingIslandTests: XCTestCase {
         ]))
     }
 
+    func testTeamsLinksOpenInTheApp() {
+        func app(_ link: String) -> String? { URL(string: link).flatMap(JoinLink.teamsAppURL)?.absoluteString }
+        XCTAssertEqual(app("https://teams.microsoft.com/meet/1234567890?p=AbC123"), "msteams:/meet/1234567890?p=AbC123")
+        XCTAssertEqual(
+            app("https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=%7b%22Tid%22%3a%221%22%7d"),
+            "msteams:/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=%7b%22Tid%22%3a%221%22%7d"
+        )
+        for other in [
+            "https://us02web.zoom.us/j/123",
+            "https://teams.live.com/meet/123",
+            "http://teams.microsoft.com/meet/123",
+            "https://teams.microsoft.com.evil.example/meet/123",
+            "https://teams.microsoft.com/l/auth/signoutdialog",
+            "https://teams.microsoft.com/l/meetup-join/../auth/signoutdialog",
+            "https://teams.microsoft.com/l/meetup-join/%2e%2e/auth/signoutdialog"
+        ] {
+            XCTAssertNil(app(other), other)
+        }
+    }
+
     func testGraphCalendarViewParsing() throws {
         let json = """
         {"value":[
@@ -87,11 +173,12 @@ final class MeetingIslandTests: XCTestCase {
           {"id":"c","subject":"Nej tack","start":{"dateTime":"2026-11-27T15:00:00.0000000","timeZone":"UTC"},"end":{"dateTime":"2026-11-27T15:30:00.0000000","timeZone":"UTC"},"responseStatus":{"response":"declined"}},
           {"id":"d","subject":"Semester","start":{"dateTime":"2026-11-27T00:00:00.0000000","timeZone":"UTC"},"end":{"dateTime":"2026-11-28T00:00:00.0000000","timeZone":"UTC"},"isAllDay":true},
           {"id":"e","subject":null,"start":{"dateTime":"2026-11-27T16:00:00.0000000","timeZone":"UTC"},"end":{"dateTime":"2026-11-27T16:15:00.0000000","timeZone":"UTC"},"location":{"displayName":""},"onlineMeeting":null,"body":{"contentType":"text","content":"Hej!\\r\\nJoin Zoom Meeting\\r\\nhttps://us02web.zoom.us/j/123?pwd=abc\\r\\n"}},
-          {"id":"f","subject":"Okänd zon","start":{"dateTime":"2026-11-27T17:00:00.0000000","timeZone":"W. Europe Standard Time"},"end":{"dateTime":"2026-11-27T17:30:00.0000000","timeZone":"W. Europe Standard Time"}}
+          {"id":"f","subject":"Okänd zon","start":{"dateTime":"2026-11-27T17:00:00.0000000","timeZone":"W. Europe Standard Time"},"end":{"dateTime":"2026-11-27T17:30:00.0000000","timeZone":"W. Europe Standard Time"}},
+          {"id":"g","subject":"Lunch","showAs":"free","start":{"dateTime":"2026-11-27T11:00:00.0000000","timeZone":"UTC"},"end":{"dateTime":"2026-11-27T12:00:00.0000000","timeZone":"UTC"}}
         ]}
         """
         let meetings = try Graph.meetings(from: Data(json.utf8))
-        XCTAssertEqual(meetings.map(\.id), ["a", "e"])
+        XCTAssertEqual(meetings.map(\.title), ["Sprint", "(Utan titel)"])
         XCTAssertEqual(meetings[0].start, ISO8601DateFormatter().date(from: "2026-11-27T13:00:00Z"))
         XCTAssertEqual(meetings[0].end, ISO8601DateFormatter().date(from: "2026-11-27T13:30:00Z"))
         XCTAssertEqual(meetings[0].location, "Rum Göteborg")
@@ -99,6 +186,23 @@ final class MeetingIslandTests: XCTestCase {
         XCTAssertEqual(meetings[1].title, "(Utan titel)")
         XCTAssertNil(meetings[1].location)
         XCTAssertEqual(meetings[1].joinURL?.absoluteString, "https://us02web.zoom.us/j/123?pwd=abc")
+    }
+
+    func testMovedGraphMeetingGetsANewCountdown() throws {
+        func sprint(at time: String) throws -> Meeting {
+            let json = """
+            {"value":[{"id":"a","subject":"Sprint","showAs":"busy","start":{"dateTime":"2026-11-27T\(time):00","timeZone":"UTC"},"end":{"dateTime":"2026-11-27T15:00:00","timeZone":"UTC"}}]}
+            """
+            return try XCTUnwrap(Graph.meetings(from: Data(json.utf8)).first)
+        }
+        let original = try sprint(at: "13:00")
+        let moved = try sprint(at: "13:15")
+        func shown(_ meeting: Meeting) -> Meeting? {
+            Countdown.meetingToShow([meeting], now: meeting.start.addingTimeInterval(-30), dismissed: [original.id]) { _ in 60 }
+        }
+        XCTAssertEqual(try sprint(at: "13:00").id, original.id)   // unmoved: stays dismissed across refreshes
+        XCTAssertNil(shown(original))
+        XCTAssertEqual(shown(moved), moved)
     }
 
     func testOAuthHelpers() {

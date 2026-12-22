@@ -9,17 +9,28 @@ sida med Claude-användningen. Tillsammans ser de ut som en enda ö.
   ön rött (med "Minska rörelse" påslaget lyser den rött utan att blinka). När
   mötet börjar visas **NU**, och ön ligger kvar i 5 minuter eller tills du
   klickar Dölj.
+- Möten på plats, alltså med en plats men utan möteslänk, dyker upp redan 15
+  minuter före så att du hinner gå dit. Tiden går att ändra i Inställningar.
+  Klickar du Dölj så tidigt kommer de tillbaka till den vanliga nedräkningen.
 - Håll muspekaren över ön så syns titel, tid och plats. Har mötet en Teams-,
-  Zoom-, Meet- eller Webex-länk finns också en Anslut-knapp.
+  Zoom-, Meet- eller Webex-länk finns också en Anslut-knapp. Med *Öppna
+  Teams-möten direkt i Teams-appen* påslaget i Inställningar hoppar den över
+  webbläsaren.
+- Börjar flera möten samtidigt visar ön ett av dem och **+1**. De andra
+  titlarna syns när du håller muspekaren över ön.
 - *Har koll* i samma panel kvitterar mötet: nedräkningen fortsätter, men tyst,
   utan blinkning och utan puls vid NU. *Dölj* tar bort ön helt.
 - **Kaosläge** (av som standard, under Inställningar → Nedräkning): ett ljud
   vid 10, 7, 4 och 1 sekunder kvar, och de sista 5 sekunderna fälls ön ut till
   ett stort blinkande kort med jättesiffror. Ett klick på kortet är samma sak
-  som *Har koll*, som också tystar ljudet.
-- Heldagshändelser, inställda möten och möten du tackat nej till hoppas över.
-- Ikonen i menyraden visar nästa möte och har Testnedräkning, Inställningar och
-  Avsluta.
+  som *Har koll*, som också tystar ljudet. Ljudet hoppas över när någon app
+  använder mikrofonen, till exempel i ett samtal. MeetingIsland frågar bara
+  macOS om det, spelar aldrig in och behöver ingen mikrofonbehörighet.
+- Heldagshändelser, inställda möten, möten du tackat nej till och tid markerad
+  som ledig hoppas över.
+- Ikonen i menyraden listar pågående möten och de närmaste 12 timmarnas. Klicka
+  på ett med länk för att ansluta, även om du dolt det på ön. Ikonen byter till
+  ett utropstecken när kalendern inte går att läsa.
 
 AgentIsland ska köras med Codex avstängt, så att den bara tar vänster sida.
 
@@ -43,8 +54,8 @@ Väljs i Inställningar.
 ### macOS Kalender (enklast)
 
 Lägg till jobbkontot under **Systeminställningar → Internetkonton → Microsoft
-Exchange** och godkänn kalenderåtkomsten när MeetingIsland frågar. Möten från
-alla kalendrar i appen Kalender räknas.
+Exchange** och godkänn kalenderåtkomsten när MeetingIsland frågar. Alla
+kalendrar i appen Kalender räknas tills du stänger av dem i Inställningar.
 
 ### Outlook via Microsoft Graph
 
@@ -73,4 +84,5 @@ minut. *Logga ut* tar bort token.
 - **Graph:** anrop bara till `login.microsoftonline.com` och
   `graph.microsoft.com`, med enbart läsbehörigheten `Calendars.Read`.
 - Möteslänkar öppnas bara om de är https-länkar till kända mötestjänster,
-  eftersom inbjudningar kan komma utifrån.
+  eftersom inbjudningar kan komma utifrån. Teams-länkar görs först därefter om
+  till `msteams:`, och bara om de leder till ett möte.

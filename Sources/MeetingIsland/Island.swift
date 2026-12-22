@@ -175,9 +175,9 @@ struct IslandRootView: View {
         let expanded = store.isExpanded || chaos
         let hiddenWidth = 2 * IslandMetrics.compactTopRadius + IslandMetrics.notch.width
         return IslandView(
-            meeting: meeting, now: now, lead: TimeInterval(store.leadSeconds), expanded: expanded, chaos: chaos,
-            acknowledged: store.acknowledged.contains(meeting.id),
-            onJoin: { store.join(meeting) }, onDismiss: { store.dismiss(meeting) },
+            meeting: meeting, now: now, lead: store.lead(for: meeting), expanded: expanded, chaos: chaos,
+            acknowledged: store.acknowledged.contains(meeting.id), clashes: store.clashes(with: meeting),
+            onJoin: { store.join(meeting) }, onDismiss: { store.hide(meeting) },
             onAcknowledge: { store.acknowledge(meeting) }
         )
         .islandSurface(expanded: expanded, width: expanded ? nil : (revealed ? nil : hiddenWidth))
@@ -199,6 +199,8 @@ struct IslandView: View {
     /// Chaos mode's last five seconds: the big card instead of the details.
     var chaos = false
     var acknowledged = false
+    /// Other meetings that start at the same time.
+    var clashes: [Meeting] = []
     var onJoin: () -> Void = {}
     var onDismiss: () -> Void = {}
     var onAcknowledge: () -> Void = {}
@@ -207,7 +209,7 @@ struct IslandView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 Color.clear.frame(width: (expanded ? IslandMetrics.expandedTopRadius : IslandMetrics.compactTopRadius) + IslandMetrics.notch.width)
-                CountdownBadge(meeting: meeting, now: now, lead: lead, quiet: acknowledged)
+                CountdownBadge(meeting: meeting, now: now, lead: lead, quiet: acknowledged, clashes: clashes.count)
                     .frame(width: IslandMetrics.side)
             }
             .frame(height: IslandMetrics.notch.height)
@@ -215,7 +217,7 @@ struct IslandView: View {
                 ChaosCard(meeting: meeting, secondsLeft: meeting.start.timeIntervalSince(now))
             } else if expanded {
                 MeetingDetails(
-                    meeting: meeting, acknowledged: acknowledged,
+                    meeting: meeting, acknowledged: acknowledged, clashes: clashes,
                     onJoin: onJoin, onDismiss: onDismiss, onAcknowledge: onAcknowledge
                 )
             }
@@ -291,6 +293,8 @@ struct CountdownBadge: View {
     let lead: TimeInterval
     /// Acknowledged: no pulse once the meeting has started.
     var quiet = false
+    /// How many other meetings start at the same time, shown as "+1".
+    var clashes = 0
 
     var body: some View {
         let secondsLeft = meeting.start.timeIntervalSince(now)
@@ -318,9 +322,19 @@ struct CountdownBadge: View {
                     .tracking(0.8)
                     .foregroundStyle(tint.opacity(0.85))
                     .lineLimit(1)
-                Text(countdown ?? "NU")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(countdown == nil ? tint : .white.opacity(0.95))
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(countdown ?? "NU")
+                        .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(countdown == nil ? tint : .white.opacity(0.95))
+                    if clashes > 0 {
+                        Text("+\(clashes)")
+                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                            .foregroundStyle(Theme.soon)
+                            .accessibilityLabel("\(clashes) till samtidigt")
+                    }
+                }
+                .lineLimit(1)
+                .fixedSize()
             }
             // Ends 6pt inside the island's right wall (side - top radius).
             .frame(width: 58, alignment: .leading)
@@ -347,6 +361,7 @@ struct Ping: ViewModifier {
 struct MeetingDetails: View {
     let meeting: Meeting
     let acknowledged: Bool
+    let clashes: [Meeting]
     let onJoin: () -> Void
     let onDismiss: () -> Void
     let onAcknowledge: () -> Void
@@ -355,12 +370,18 @@ struct MeetingDetails: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(meeting.title)
                 .font(.system(size: 13, weight: .semibold))
-                .lineLimit(2)
+                .lineLimit(clashes.isEmpty ? 2 : 1)   // the clash takes the second line
             Text(subtitle)
                 .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.6))
                 .lineLimit(1)
-            Spacer(minLength: 8)
+            if !clashes.isEmpty {
+                Text("Samtidigt: \(clashes.map(\.title).joined(separator: ", "))")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.soon)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
             // Right-aligned, under the countdown: the pointer comes from there.
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
