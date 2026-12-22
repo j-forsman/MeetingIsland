@@ -13,9 +13,9 @@ sida med Claude-användningen. Tillsammans ser de ut som en enda ö.
   minuter före så att du hinner gå dit. Tiden går att ändra i Inställningar.
   Klickar du Dölj så tidigt kommer de tillbaka till den vanliga nedräkningen.
 - Håll muspekaren över ön så syns titel, tid och plats. Har mötet en Teams-,
-  Zoom-, Meet- eller Webex-länk finns också en Anslut-knapp. Med *Öppna
-  Teams-möten direkt i Teams-appen* påslaget i Inställningar hoppar den över
-  webbläsaren.
+  Zoom-, Meet- eller Webex-länk finns också en Anslut-knapp. Teams-möten öppnas
+  direkt i Teams-appen, utan webbläsaren emellan (går att stänga av i
+  Inställningar).
 - Börjar flera möten samtidigt visar ön ett av dem och **+1**. De andra
   titlarna syns när du håller muspekaren över ön.
 - *Har koll* i samma panel kvitterar mötet: nedräkningen fortsätter, men tyst,

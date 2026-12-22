@@ -47,7 +47,6 @@ final class MeetingStore: ObservableObject {
         }
     }
     /// Join Teams meetings in the Teams app, without the browser in between.
-    /// Off until it has been seen to join a real meeting.
     @Published var opensTeamsApp: Bool {
         didSet { UserDefaults.standard.set(opensTeamsApp, forKey: "opensTeamsApp") }
     }
@@ -114,7 +113,7 @@ final class MeetingStore: ObservableObject {
         leadSeconds = Self.leadChoices.contains(lead) ? lead : 60
         let inPersonLead = defaults.object(forKey: "inPersonLeadSeconds") as? Int ?? 900
         inPersonLeadSeconds = Self.inPersonLeadChoices.contains(inPersonLead) ? inPersonLead : 900
-        opensTeamsApp = defaults.object(forKey: "opensTeamsApp") as? Bool ?? false
+        opensTeamsApp = defaults.object(forKey: "opensTeamsApp") as? Bool ?? true
         hiddenCalendars = Set(defaults.stringArray(forKey: "hiddenCalendars") ?? [])
         showMenuBarIcon = defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true
         chaosMode = defaults.bool(forKey: "chaosMode")
