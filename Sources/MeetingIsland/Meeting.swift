@@ -1,16 +1,21 @@
 import Foundation
 
 /// One calendar occurrence that can get a countdown. Both sources drop all-day,
-/// cancelled and declined events before building these.
+/// cancelled and declined events, and time marked as free, before building these.
 struct Meeting: Equatable, Identifiable, Sendable {
-    /// Unique per occurrence: EventKit gives every occurrence of a recurring
-    /// event the same identifier, so EventKitSource appends the start time.
+    /// Unique per occurrence and start time, which both sources append: EventKit
+    /// gives every occurrence of a recurring event the same identifier, and
+    /// Graph keeps an event's when it is moved.
     let id: String
     let title: String
     let start: Date
     let end: Date
     let location: String?
     let joinURL: URL?
+
+    /// A place but no meeting link: somewhere to walk to, so it gets a longer
+    /// lead. (A link to a service JoinLink doesn't know isn't a place.)
+    var isInPerson: Bool { joinURL == nil && location?.contains("://") == false }
 }
 
 enum Countdown {
@@ -18,18 +23,34 @@ enum Countdown {
     // ponytail: fixed; make it a setting if five minutes turns out wrong.
     static let linger: TimeInterval = 5 * 60
 
-    /// The meeting to show at `now`: starting within `lead` seconds or started
-    /// less than `linger` ago, not over and not dismissed. When several qualify
-    /// the latest start wins, so the next meeting takes over from one that is
-    /// still lingering. Ties go by id, so a refresh (EventKit returns events in
-    /// no set order) can't swap two meetings that start at the same time.
-    static func meetingToShow(_ meetings: [Meeting], now: Date, lead: TimeInterval, dismissed: Set<String>) -> Meeting? {
+    /// Joining this close to the start (or later) means you are in the meeting,
+    /// so its countdown goes away. Earlier than that it still gets one.
+    static let joinedWindow: TimeInterval = 15 * 60
+
+    /// The meeting to show at `now`: starting within its `lead` seconds or
+    /// started less than `linger` ago, not over and not dismissed. When several
+    /// qualify the start nearest `now` wins: a long lead can't hide a meeting
+    /// that starts sooner or has just begun, and the next meeting still takes
+    /// over from one that is lingering. For the same start the longer lead wins
+    /// (it is already on screen when the other one qualifies), then the id, so
+    /// a refresh (EventKit returns events in no set order) can't swap the two.
+    static func meetingToShow(_ meetings: [Meeting], now: Date, dismissed: Set<String>, lead: (Meeting) -> TimeInterval) -> Meeting? {
         meetings
             .filter { meeting in
                 let untilStart = meeting.start.timeIntervalSince(now)
-                return untilStart <= lead && -untilStart < linger && now < meeting.end && !dismissed.contains(meeting.id)
+                return untilStart <= lead(meeting) && -untilStart < linger && now < meeting.end && !dismissed.contains(meeting.id)
             }
-            .max { ($0.start, $0.id) < ($1.start, $1.id) }
+            .min { a, b in
+                (abs(a.start.timeIntervalSince(now)), -lead(a), b.id) < (abs(b.start.timeIntervalSince(now)), -lead(b), a.id)
+            }
+    }
+
+    /// Other meetings that start at the same time as `meeting`, which the island
+    /// can only mention. Same title means the same meeting in two calendars.
+    static func clashes(with meeting: Meeting, in meetings: [Meeting], dismissed: Set<String>) -> [Meeting] {
+        meetings
+            .filter { $0.start == meeting.start && $0.id != meeting.id && $0.title != meeting.title && !dismissed.contains($0.id) }
+            .sorted { $0.id > $1.id }
     }
 
     /// How loud the countdown is: blue, orange from 0:30, red from 0:15, the
@@ -95,6 +116,18 @@ enum JoinLink {
         return hosts.contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
+    /// The same Teams meeting as an `msteams:` link, which opens the app without
+    /// the browser's "Open Teams?" page; nil for anything else. The form is the
+    /// one that page itself hands to the Mac app. Only the two meeting paths
+    /// qualify, and no `..`: other `msteams:` links run commands in Teams.
+    static func teamsAppURL(_ url: URL) -> URL? {
+        guard isMeeting(url), url.host()?.lowercased() == "teams.microsoft.com",
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              ["/meet/", "/l/meetup-join/"].contains(where: parts.path.hasPrefix), !parts.path.contains("..")
+        else { return nil }
+        return URL(string: "msteams:" + parts.percentEncodedPath + (parts.percentEncodedQuery.map { "?" + $0 } ?? ""))
+    }
+
     /// Defender Safe Links wraps links as `…safelinks.protection.outlook.com/?url=<original>`.
     static func unwrappingSafeLinks(_ url: URL) -> URL {
         guard url.host()?.lowercased().hasSuffix(".safelinks.protection.outlook.com") == true,
@@ -110,5 +143,15 @@ enum Format {
     /// "14:00" today, "28 nov. 2026 09:00" otherwise (in the system's locale).
     static func when(_ date: Date) -> String {
         date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
+    }
+
+    /// A meeting's row in the menu: "14:00  Sprint", "Pågår till 14:30  Sprint".
+    static func menuTitle(_ meeting: Meeting, now: Date) -> String {
+        let time = meeting.start > now ? when(meeting.start) : "Pågår till \(when(meeting.end))"
+        return "\(time)  \(shortened(meeting.title, to: 50))"
+    }
+
+    static func shortened(_ text: String, to length: Int) -> String {
+        text.count > length ? String(text.prefix(length - 1)) + "…" : text
     }
 }

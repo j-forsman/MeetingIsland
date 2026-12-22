@@ -97,7 +97,7 @@ final class GraphClient {
         components?.queryItems = [
             URLQueryItem(name: "startDateTime", value: iso.string(from: start)),
             URLQueryItem(name: "endDateTime", value: iso.string(from: end)),
-            URLQueryItem(name: "$select", value: "subject,start,end,isAllDay,isCancelled,responseStatus,location,onlineMeeting,body"),
+            URLQueryItem(name: "$select", value: "subject,start,end,isAllDay,isCancelled,responseStatus,showAs,location,onlineMeeting,body"),
             URLQueryItem(name: "$orderby", value: "start/dateTime"),
             // calendarView's maximum; a 12 h window never comes near it, so no paging.
             URLQueryItem(name: "$top", value: "1000")
@@ -199,6 +199,7 @@ enum Graph {
         let isAllDay: Bool?
         let isCancelled: Bool?
         let responseStatus: ResponseStatus?
+        let showAs: String?
         let location: Location?
         let onlineMeeting: OnlineMeeting?
         let body: Body?
@@ -214,16 +215,19 @@ enum Graph {
     }
 
     /// A `/calendarView` response as meetings, without all-day, cancelled and
-    /// declined events.
+    /// declined events and time marked as free. Graph keeps an event's id when
+    /// it is moved, so the start time is part of ours: a meeting that was
+    /// dismissed or joined and then moved gets a new countdown.
     static func meetings(from data: Data) throws -> [Meeting] {
         try JSONDecoder().decode(Events.self, from: data).value.compactMap { event in
             guard event.isAllDay != true, event.isCancelled != true, event.responseStatus?.response != "declined",
+                  event.showAs != "free",
                   let start = date(event.start), let end = date(event.end)
             else { return nil }
             let title = (event.subject ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let location = event.location?.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
             return Meeting(
-                id: event.id,
+                id: "\(event.id)|\(start.timeIntervalSince1970)",
                 title: title.isEmpty ? "(Utan titel)" : title,
                 start: start,
                 end: end,

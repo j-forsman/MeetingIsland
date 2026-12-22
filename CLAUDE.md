@@ -28,8 +28,9 @@ geometry or hover changes, update this one to match.
 
 - `MeetingStore` is the single source of truth: settings (UserDefaults),
   `meetings`, and `current`, the meeting on screen. A 1 s timer picks
-  `current` with `Countdown.meetingToShow`. Meetings reload every 120 s, on
-  wake and on `EKEventStoreChanged`.
+  `current` with `Countdown.meetingToShow`: the lead differs per meeting (longer
+  without a link), so the start nearest now wins, not the latest. Meetings
+  reload every 120 s, on wake and on `EKEventStoreChanged`.
 - Sources: `EventKitSource` (macOS Calendar) and `GraphClient` (OAuth code +
   PKCE as a public client, refresh token in the Keychain, `/me/calendarView`).
   The pure helpers (`Countdown`, `JoinLink`, `Graph`) are what the tests cover.
@@ -42,7 +43,8 @@ geometry or hover changes, update this one to match.
 - The only network calls go to `login.microsoftonline.com` and
   `graph.microsoft.com`. Document any new one here and in the README.
 - Invite text comes from outside senders. Only open links that pass
-  `JoinLink.isMeeting`.
+  `JoinLink.isMeeting`. `JoinLink.teamsAppURL` turns those into `msteams:` links;
+  keep it to meeting paths, since other `msteams:` links run commands in Teams.
 - EventKit under the hardened runtime needs the calendars entitlement
   (`Support/MeetingIsland.entitlements`), and `Support/Info.plist` holds the
   usage text. Never request calendar access from a bare `swift run` binary: it
