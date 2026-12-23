@@ -20,11 +20,20 @@ final class GraphClient {
     /// Bumped by signOut(), so a response that was in flight then can't write
     /// the session back.
     private var generation = 0
+    /// Keeps nothing on disk. URLSession.shared can cache a reply there together
+    /// with its access token.
+    private let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
 
     /// Reads the stored refresh token. Not done in init, so `--render` never
     /// touches the Keychain (an unsigned build would get a password prompt).
     func load() {
         refreshToken = Keychain.read()
+        // What versions that used URLSession.shared may have left on disk.
+        URLCache.shared.removeAllCachedResponses()
     }
 
     func signOut() {
@@ -64,14 +73,14 @@ final class GraphClient {
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
 
         guard let pending = pendingSignIn, value("state") == pending.state else {
-            throw GraphError("Inloggningssvaret hörde inte till den här inloggningen. Försök igen.")
+            throw GraphError(L("Inloggningssvaret hörde inte till den här inloggningen. Försök igen.", "The sign-in response didn't belong to this sign-in. Try again."))
         }
         pendingSignIn = nil
         if let error = value("error") {
             throw GraphError(Graph.firstLine(value("error_description")?.replacingOccurrences(of: "+", with: " ") ?? error))
         }
         guard let code = value("code"), let clientID = Graph.clientID(clientID), let tenant = Graph.tenantPath(tenant) else {
-            throw GraphError("Microsoft skickade ingen inloggningskod.")
+            throw GraphError(L("Microsoft skickade ingen inloggningskod.", "Microsoft didn't send a sign-in code."))
         }
         let tokens = try await requestTokens([
             "client_id": clientID,
@@ -82,7 +91,7 @@ final class GraphClient {
             "scope": Self.scopes
         ], tenant: tenant)
         guard tokens.refreshToken != nil else {
-            throw GraphError("Microsoft gav ingen refresh-token (saknas offline_access?).")
+            throw GraphError(L("Microsoft gav ingen refresh-token (saknas offline_access?).", "Microsoft didn't return a refresh token (is offline_access missing?)."))
         }
         return tokens.idToken.flatMap(Graph.username(fromIDToken:))
     }
@@ -90,19 +99,19 @@ final class GraphClient {
     /// Meetings overlapping `start...end` in the signed-in user's default calendar.
     func meetings(from start: Date, to end: Date, clientID: String, tenant: String) async throws -> [Meeting] {
         guard let clientID = Graph.clientID(clientID), let tenant = Graph.tenantPath(tenant) else {
-            throw GraphError("Ogiltigt client- eller tenant-ID.")
+            throw GraphError(L("Ogiltigt client- eller tenant-ID.", "Invalid client or tenant ID."))
         }
         let iso = ISO8601DateFormatter()
         var components = URLComponents(string: "https://graph.microsoft.com/v1.0/me/calendarView")
         components?.queryItems = [
             URLQueryItem(name: "startDateTime", value: iso.string(from: start)),
             URLQueryItem(name: "endDateTime", value: iso.string(from: end)),
-            URLQueryItem(name: "$select", value: "subject,start,end,isAllDay,isCancelled,responseStatus,showAs,location,onlineMeeting,body"),
+            URLQueryItem(name: "$select", value: "subject,start,end,isAllDay,isCancelled,isOrganizer,responseStatus,showAs,location,onlineMeeting,body"),
             URLQueryItem(name: "$orderby", value: "start/dateTime"),
             // calendarView's maximum; a 12 h window never comes near it, so no paging.
             URLQueryItem(name: "$top", value: "1000")
         ]
-        guard let url = components?.url else { throw GraphError("Kunde inte bygga Graph-anropet.") }
+        guard let url = components?.url else { throw GraphError(L("Kunde inte bygga Graph-anropet.", "Couldn't build the Graph request.")) }
 
         for attempt in 0..<2 {
             let started = generation
@@ -112,7 +121,7 @@ final class GraphClient {
             // Plain-text bodies, for join links that are only in the invite text.
             // (No outlook.timezone: without it times come back in UTC.)
             request.setValue("outlook.body-content-type=\"text\"", forHTTPHeaderField: "Prefer")
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await session.data(for: request)
             guard started == generation else { throw CancellationError() }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 401, attempt == 0 {
@@ -120,16 +129,16 @@ final class GraphClient {
                 continue
             }
             guard status == 200 else {
-                throw GraphError(Graph.errorMessage(data) ?? "Graph svarade med HTTP \(status).")
+                throw GraphError(Graph.errorMessage(data) ?? L("Graph svarade med HTTP \(status).", "Graph responded with HTTP \(status)."))
             }
             return try Graph.meetings(from: data)
         }
-        throw GraphError("Graph nekade åtkomst.")
+        throw GraphError(L("Graph nekade åtkomst.", "Graph denied access."))
     }
 
     private func validAccessToken(clientID: String, tenant: String) async throws -> String {
         if let accessToken, Date() < accessTokenExpiry { return accessToken }
-        guard let refreshToken else { throw GraphError("Inte inloggad.") }
+        guard let refreshToken else { throw GraphError(L("Inte inloggad.", "Not signed in.")) }
         return try await requestTokens([
             "client_id": clientID,
             "grant_type": "refresh_token",
@@ -140,14 +149,14 @@ final class GraphClient {
 
     private func requestTokens(_ form: [String: String], tenant: String) async throws -> TokenResponse {
         guard let url = URL(string: "https://login.microsoftonline.com/\(tenant)/oauth2/v2.0/token") else {
-            throw GraphError("Ogiltigt tenant-ID.")
+            throw GraphError(L("Ogiltigt tenant-ID.", "Invalid tenant ID."))
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(Graph.formEncoded(form).utf8)
         let started = generation
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard started == generation else { throw CancellationError() }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             let error = try? JSONDecoder.snakeCase.decode(OAuthError.self, from: data)
@@ -156,7 +165,7 @@ final class GraphClient {
             if form["grant_type"] == "refresh_token", ["invalid_grant", "interaction_required"].contains(error?.error) {
                 signOut()
             }
-            throw GraphError(Graph.firstLine(error?.errorDescription ?? error?.error ?? "Inloggningen misslyckades."))
+            throw GraphError(Graph.firstLine(error?.errorDescription ?? error?.error ?? L("Inloggningen misslyckades.", "Sign-in failed.")))
         }
         let tokens = try JSONDecoder.snakeCase.decode(TokenResponse.self, from: data)
         accessToken = tokens.accessToken
@@ -198,6 +207,7 @@ enum Graph {
         let end: DateTimeZone
         let isAllDay: Bool?
         let isCancelled: Bool?
+        let isOrganizer: Bool?
         let responseStatus: ResponseStatus?
         let showAs: String?
         let location: Location?
@@ -228,11 +238,12 @@ enum Graph {
             let location = event.location?.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
             return Meeting(
                 id: "\(event.id)|\(start.timeIntervalSince1970)",
-                title: title.isEmpty ? "(Utan titel)" : title,
+                title: title.isEmpty ? L("(Utan titel)", "(No title)") : title,
                 start: start,
                 end: end,
                 location: location?.isEmpty == false ? location : nil,
-                joinURL: JoinLink.find(in: [event.onlineMeeting?.joinUrl, location, event.body?.content])
+                joinURL: JoinLink.find(in: [event.onlineMeeting?.joinUrl, location, event.body?.content]),
+                isAnswered: event.isOrganizer == true || ["accepted", "tentativelyAccepted", "organizer"].contains(event.responseStatus?.response)
             )
         }
     }

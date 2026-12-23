@@ -3,6 +3,7 @@ import SwiftUI
 
 /// `--render <dir>`: draws the island in each state, plus Settings, to PNGs so
 /// the UI can be checked without screen-recording permission (as in AgentIsland).
+/// `-language en` (or sv) picks the language: UserDefaults reads it from there.
 @MainActor
 enum RenderPreview {
     static func run(dir: String) {
@@ -27,6 +28,14 @@ enum RenderPreview {
                 meeting: meeting, now: start.addingTimeInterval(-state.secondsLeft), lead: 60,
                 expanded: state.expanded, chaos: state.chaos
             ), state.name, dir)
+        }
+        // The join button in the other services' colors (Teams is above).
+        for (name, link) in [
+            ("zoom", "https://zoom.us/j/1"), ("webex", "https://contoso.webex.com/meet/anna"),
+            ("meet", "https://meet.google.com/abc-defg-hij"), ("other", "https://whereby.com/anna")
+        ] {
+            let online = Meeting(id: name, title: meeting.title, start: start, end: meeting.end, location: nil, joinURL: URL(string: link))
+            drawIsland(IslandView(meeting: online, now: start.addingTimeInterval(-42), lead: 60, expanded: true), "island_join_\(name)", dir)
         }
         // A clash, with the widest countdown there is.
         let clash = Meeting(id: "clash", title: "Budgetgenomgång med ekonomi", start: start, end: meeting.end, location: nil, joinURL: nil)

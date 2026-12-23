@@ -3,7 +3,7 @@
 #
 #   ./run.sh            build and launch .build/MeetingIsland.app
 #   ./run.sh --install  also copy it to ~/Applications and launch that copy
-#                       (needed for "Starta med macOS")
+#                       (needed for "Start with macOS")
 #   ./run.sh --demo     any other arguments go to the app; --demo starts a
 #                       test countdown right away
 #

@@ -4,6 +4,12 @@ import XCTest
 final class MeetingIslandTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    /// The texts below are Swedish, whatever language the Mac has. Registered
+    /// defaults are never saved.
+    override func setUp() {
+        UserDefaults.standard.register(defaults: ["language": "sv"])
+    }
+
     private func meeting(_ id: String, startsIn seconds: TimeInterval, minutes: Double = 30, location: String? = nil, link: String? = nil) -> Meeting {
         let start = now.addingTimeInterval(seconds)
         return Meeting(
@@ -41,9 +47,16 @@ final class MeetingIslandTests: XCTestCase {
         // Same start: the one already on screen stays, whatever its id.
         XCTAssertEqual(shown([room(60), meeting("z", startsIn: 60)]), "room")
 
-        XCTAssertFalse(meeting("hybrid", startsIn: 0, location: "Rum 3", link: "https://teams.microsoft.com/meet/1").isInPerson)
-        XCTAssertFalse(meeting("nowhere", startsIn: 0).isInPerson)
-        XCTAssertFalse(meeting("other service", startsIn: 0, location: "https://meet.example/1").isInPerson)
+        // A room counts with a Teams link too; Teams' own text isn't a room.
+        func isInPerson(_ location: String?) -> Bool {
+            meeting("x", startsIn: 0, location: location, link: "https://teams.microsoft.com/meet/1").isInPerson
+        }
+        for place in ["Rum 3", "Rum 3; Microsoft Teams-möte", "Microsoft Teams Meeting; Rum 3", "Rum 3 (Teams)", "Storgatan 1, Göteborg"] {
+            XCTAssertTrue(isInPerson(place), place)
+        }
+        for other in [nil, "", "Microsoft Teams-möte", "Microsoft Teams Meeting", "Teams", "https://meet.example/1", "Microsoft Teams-möte; https://meet.example/1"] {
+            XCTAssertFalse(isInPerson(other), other ?? "nil")
+        }
     }
 
     @MainActor
@@ -67,6 +80,26 @@ final class MeetingIslandTests: XCTestCase {
         XCTAssertEqual(Countdown.clashes(with: current, in: all, dismissed: ["c"]).map(\.id), ["b"])
     }
 
+    func testAnInviteCannotPoseAsAnotherMeeting() {
+        func sprint(_ id: String, link: String?, accepted: Bool) -> Meeting {
+            Meeting(id: id, title: "Sprint", start: now.addingTimeInterval(30), end: now.addingTimeInterval(1830),
+                    location: nil, joinURL: link.flatMap(URL.init(string:)), isAnswered: accepted)
+        }
+        let fake = sprint("z", link: "https://zoom.us/j/666", accepted: false)
+        for link in ["https://zoom.us/j/1", nil] {
+            let real = sprint("a", link: link, accepted: true)
+            XCTAssertEqual(shown([fake, real]), "a")
+            XCTAssertEqual(shown([real, fake]), "a")
+            XCTAssertEqual(Countdown.clashes(with: real, in: [real, fake], dismissed: []), [fake])
+            XCTAssertEqual(Countdown.clashes(with: fake, in: [real, fake], dismissed: []), [real])
+            // Nor by naming a room, which gives a longer lead.
+            let fakeRoom = Meeting(id: "z", title: "Sprint", start: fake.start, end: fake.end, location: "Rum 3", joinURL: fake.joinURL)
+            XCTAssertEqual(shown([fakeRoom, real]), "a")
+            // The same meeting in two calendars is still one.
+            XCTAssertEqual(Countdown.clashes(with: real, in: [real, sprint("b", link: link, accepted: false)], dismissed: []), [])
+        }
+    }
+
     @MainActor
     func testMenuRowsJoinOnlyWithALink() {
         let app = AppDelegate()
@@ -85,6 +118,16 @@ final class MeetingIslandTests: XCTestCase {
         XCTAssertEqual(Format.menuTitle(ongoing, now: now), "Pågår till \(Format.when(ongoing.end))  Sprint")
         let next = meeting(String(repeating: "x", count: 60), startsIn: 60)
         XCTAssertEqual(Format.menuTitle(next, now: now), "\(Format.when(next.start))  \(String(repeating: "x", count: 49))…")
+    }
+
+    func testTextsFollowTheLanguage() {
+        XCTAssertEqual(L("Dölj", "Hide"), "Dölj")
+        UserDefaults.standard.register(defaults: ["language": "en"])
+        XCTAssertEqual(L("Dölj", "Hide"), "Hide")
+        XCTAssertEqual(Format.menuTitle(meeting("Sprint", startsIn: -60), now: now).prefix(6), "Until ")
+        // Only the language changes: the Mac's region still decides 24-hour time.
+        XCTAssertEqual(Language.en.locale.region, Locale.current.region)
+        XCTAssertEqual(Language.en.locale.hourCycle, Locale.current.hourCycle)
     }
 
     func testCountdownText() {
@@ -145,6 +188,15 @@ final class MeetingIslandTests: XCTestCase {
         ]))
     }
 
+    func testServiceFollowsTheHost() {
+        func service(_ link: String) -> String? { URL(string: link).flatMap(JoinLink.service) }
+        XCTAssertEqual(service("https://us02web.zoom.us/j/123"), "zoom.us")
+        XCTAssertEqual(service("https://Contoso.Webex.com/meet/anna"), "webex.com")
+        XCTAssertEqual(service("https://meet.google.com/abc-defg-hij"), "meet.google.com")
+        XCTAssertNil(service("https://zoom.us.evil.example/j/123"))
+        XCTAssertNil(service("https://notzoom.us/j/123"))
+    }
+
     func testOnlyJoinPagesCountAsMeetings() {
         func isMeeting(_ link: String) -> Bool { URL(string: link).map(JoinLink.isMeeting) ?? false }
         for link in [
@@ -157,6 +209,8 @@ final class MeetingIslandTests: XCTestCase {
             "https://us02web.zoom.us/j/123?pwd=abc",
             "https://zoom.us/my/anna",
             "https://meet.google.com/abc-defg-hij",
+            "https://meet.google.com/abc-defg-hij?authuser=0",
+            "https://meet.google.com/lookup/abc123",
             "https://contoso.webex.com/contoso/j.php?MTID=m123",
             "https://whereby.com/anna"
         ] {
@@ -168,6 +222,15 @@ final class MeetingIslandTests: XCTestCase {
             "https://teams.microsoft.com/l/meetup-join/%2e%2e/auth/signoutdialog",
             "https://teams.microsoft.com/l/meetup-join/%252e%252e/chat",
             "https://teams.microsoft.com/l/meetup-join/%25252e%25252e/chat",
+            // An escape that isn't UTF-8 stops the decoding before the dots.
+            "https://teams.microsoft.com/l/meetup-join/%ff/%2e%2e/%2e%2e/chat",
+            "https://zoom.us/j/%ff/%2e%2e/%2e%2e/signout",
+            "https://zoom.us/j/%25ff/%252e%252e/%252e%252e/signout",
+            "https://zoom.us/j/%" + String(repeating: "25", count: 1000) + "2e",
+            "https://meet.google.com/linkredirect?dest=https://evil.example",
+            "https://contoso.webex.com/x?url=https%3A%2F%2Fevil.example",
+            "https://contoso.webex.com/x?url=%252F%252Fevil.example",
+            "https://whereby.com//evil.example",
             "https://zoom.us/signout",
             "https://evil.example%2F.zoom.us/j/123",
             "https://evil.example%23.meet.google.com/abc",
@@ -198,7 +261,9 @@ final class MeetingIslandTests: XCTestCase {
             "https://teams.microsoft.com/l/auth/signoutdialog",
             "https://teams.microsoft.com/l/meetup-join/../auth/signoutdialog",
             "https://teams.microsoft.com/l/meetup-join/%2e%2e/auth/signoutdialog",
-            "https://teams.microsoft.com/l/meetup-join/%252e%252e/chat"
+            "https://teams.microsoft.com/l/meetup-join/%252e%252e/chat",
+            "https://teams.microsoft.com/l/meetup-join/%ff/%2e%2e/chat",
+            "https://teams.microsoft.com/l/meetup-join/%25ff/%252e%252e/%252e%252e/chat"
         ] {
             XCTAssertNil(app(other), other)
         }
@@ -222,9 +287,21 @@ final class MeetingIslandTests: XCTestCase {
         XCTAssertEqual(meetings[0].end, ISO8601DateFormatter().date(from: "2026-11-27T13:30:00Z"))
         XCTAssertEqual(meetings[0].location, "Rum Göteborg")
         XCTAssertEqual(meetings[0].joinURL?.host(), "teams.microsoft.com")
+        XCTAssertEqual(meetings.map(\.isAnswered), [true, false])
         XCTAssertEqual(meetings[1].title, "(Utan titel)")
         XCTAssertNil(meetings[1].location)
         XCTAssertEqual(meetings[1].joinURL?.absoluteString, "https://us02web.zoom.us/j/123?pwd=abc")
+    }
+
+    func testGraphMeetingsAnsweredOrYourOwn() throws {
+        func isAnswered(_ fields: String) throws -> Bool {
+            let json = #"{"value":[{"id":"a","start":{"dateTime":"2026-11-27T13:00:00"},"end":{"dateTime":"2026-11-27T14:00:00"},\#(fields)}]}"#
+            return try XCTUnwrap(Graph.meetings(from: Data(json.utf8)).first).isAnswered
+        }
+        XCTAssertTrue(try isAnswered(#""responseStatus":{"response":"tentativelyAccepted"}"#))
+        XCTAssertTrue(try isAnswered(#""isOrganizer":true,"responseStatus":{"response":"none"}"#))
+        XCTAssertFalse(try isAnswered(#""isOrganizer":false,"responseStatus":{"response":"notResponded"}"#))
+        XCTAssertFalse(try isAnswered(#""isOrganizer":false,"responseStatus":{"response":"none"}"#))
     }
 
     func testMovedGraphMeetingGetsANewCountdown() throws {

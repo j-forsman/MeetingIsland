@@ -27,6 +27,6 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>MeetingIsland läser kalendern för att visa en nedräkning vid notchen innan ett möte börjar.</string>
+	<string>MeetingIsland läser kalendern för att visa en nedräkning vid notchen innan ett möte börjar. / MeetingIsland reads your calendar to show a countdown by the notch before a meeting starts.</string>
 </dict>
 </plist>

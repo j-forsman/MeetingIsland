@@ -8,7 +8,7 @@ Guidance for coding agents in this repository.
 ./run.sh [--install] [--demo]   # build (release), sign, launch; --demo starts a test countdown
 swift build
 swift test
-"$(swift build --show-bin-path)/MeetingIsland" --render <dir>   # PNGs of every island state + Settings
+"$(swift build --show-bin-path)/MeetingIsland" --render <dir> -language en   # PNGs of every island state + Settings (or sv)
 ```
 
 Use `--render` to check UI changes: it needs no screen-recording permission.
@@ -30,7 +30,8 @@ geometry or hover changes, update this one to match.
   `meetings`, and `current`, the meeting on screen. A 1 s timer picks
   `current` with `Countdown.meetingToShow`: the lead differs per meeting (longer
   without a link), so the start nearest now wins, not the latest. Meetings
-  reload every 120 s, on wake and on `EKEventStoreChanged`.
+  reload every 300 s, on wake and on `EKEventStoreChanged`; the first two also
+  ask macOS to sync its accounts, since its Exchange push can hang after sleep.
 - Sources: `EventKitSource` (macOS Calendar) and `GraphClient` (OAuth code +
   PKCE as a public client, refresh token in the Keychain, `/me/calendarView`).
   The pure helpers (`Countdown`, `JoinLink`, `Graph`) are what the tests cover.
@@ -40,6 +41,10 @@ geometry or hover changes, update this one to match.
 
 ## Rules
 
+- The app is in Swedish and English. Text for the user goes through
+  `L("svenska", "English")` (`Language.swift`), and the README uses the English
+  labels. Text that is stored rather than drawn (`problem`, untitled meetings)
+  is remade by the `refresh()` in `MeetingStore.language`.
 - The only network calls go to `login.microsoftonline.com` and
   `graph.microsoft.com`. Document any new one here and in the README.
 - Invite text comes from outside senders. Only open links that pass

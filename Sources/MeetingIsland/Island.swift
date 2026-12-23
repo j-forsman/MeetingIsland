@@ -106,6 +106,22 @@ enum Theme {
         case .urgent, .alarm, .started: live
         }
     }
+
+    /// The join button in its service's color, with text that is readable on it.
+    static func joinStyle(_ url: URL) -> IslandButtonStyle {
+        switch JoinLink.service(of: url) {
+        case "teams.microsoft.com", "teams.live.com", "teams.cloud.microsoft":
+            IslandButtonStyle(fill: Color(red: 0x4B / 255, green: 0x53 / 255, blue: 0xBC / 255))
+        case "zoom.us":
+            IslandButtonStyle(fill: Color(red: 0x0B / 255, green: 0x5C / 255, blue: 0xFF / 255))
+        case "webex.com":   // its light blue: the dark one looks like Zoom's
+            IslandButtonStyle(fill: Color(red: 0x1C / 255, green: 0xC6 / 255, blue: 0xFF / 255), text: .black)
+        case "meet.google.com":   // yellow like its 2026 icon (green before); Google gives no hex
+            IslandButtonStyle(fill: Color(red: 0xFF / 255, green: 0xBA / 255, blue: 0x00 / 255), text: .black)
+        default:
+            IslandButtonStyle(fill: accent, text: .black)
+        }
+    }
 }
 
 extension View {
@@ -260,7 +276,7 @@ struct ChaosCard: View {
             Text(meeting.title)
                 .font(.system(size: 13, weight: .bold))
                 .lineLimit(1)
-            Text("Klicka när du har koll")
+            Text(L("Klicka när du har koll", "Click when you've got it"))
                 .font(.system(size: 10, weight: .semibold))
                 .opacity(0.75)
         }
@@ -323,14 +339,14 @@ struct CountdownBadge: View {
                     .foregroundStyle(tint.opacity(0.85))
                     .lineLimit(1)
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(countdown ?? "NU")
+                    Text(countdown ?? L("NU", "NOW"))
                         .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
                         .foregroundStyle(countdown == nil ? tint : .white.opacity(0.95))
                     if clashes > 0 {
                         Text("+\(clashes)")
                             .font(.system(size: 9, weight: .bold, design: .rounded))
                             .foregroundStyle(Theme.soon)
-                            .accessibilityLabel("\(clashes) till samtidigt")
+                            .accessibilityLabel(L("\(clashes) till samtidigt", "\(clashes) more at the same time"))
                     }
                 }
                 .lineLimit(1)
@@ -376,7 +392,7 @@ struct MeetingDetails: View {
                 .foregroundStyle(.white.opacity(0.6))
                 .lineLimit(1)
             if !clashes.isEmpty {
-                Text("Samtidigt: \(clashes.map(\.title).joined(separator: ", "))")
+                Text(L("Samtidigt: ", "Same time: ") + clashes.map(\.title).joined(separator: ", "))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Theme.soon)
                     .lineLimit(1)
@@ -385,12 +401,12 @@ struct MeetingDetails: View {
             // Right-aligned, under the countdown: the pointer comes from there.
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
-                Button("Dölj", action: onDismiss).buttonStyle(IslandButtonStyle(prominent: false))
+                Button(L("Dölj", "Hide"), action: onDismiss).buttonStyle(IslandButtonStyle())
                 if !acknowledged {
-                    Button("Har koll", action: onAcknowledge).buttonStyle(IslandButtonStyle(prominent: false))
+                    Button(L("Har koll", "Got it"), action: onAcknowledge).buttonStyle(IslandButtonStyle())
                 }
-                if meeting.joinURL != nil {
-                    Button("Anslut", action: onJoin).buttonStyle(IslandButtonStyle(prominent: true))
+                if let url = meeting.joinURL {
+                    Button(L("Anslut", "Join"), action: onJoin).buttonStyle(Theme.joinStyle(url))
                 }
             }
         }
@@ -409,15 +425,16 @@ struct MeetingDetails: View {
 }
 
 struct IslandButtonStyle: ButtonStyle {
-    let prominent: Bool
+    var fill = Color.white.opacity(0.12)
+    var text = Color.white
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 11, weight: .semibold))
             .padding(.horizontal, 12)
             .frame(height: 24)
-            .foregroundStyle(prominent ? Color.black : Color.white)
-            .background(prominent ? Theme.accent : Color.white.opacity(0.12), in: Capsule())
+            .foregroundStyle(text)
+            .background(fill, in: Capsule())
             .opacity(configuration.isPressed ? 0.75 : 1)
             .contentShape(Capsule())
     }
