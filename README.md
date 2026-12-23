@@ -5,6 +5,10 @@ about to start. It works on its own, but is made to sit next to AgentIsland (a
 separate app that isn't public), which takes the left side with Claude usage.
 Together they look like a single island.
 
+![The countdown by the notch: it opens on hover, turns red and ends at NOW](docs/demo.gif)
+
+*Recorded with the app in Swedish and chaos mode on.*
+
 - The countdown appears 1 minute before the start (30 s – 5 min, your choice).
   It turns orange at 0:30 and red at 0:15, and for the last 5 seconds the whole
   island flashes red (with Reduce Motion on, it glows red without flashing).

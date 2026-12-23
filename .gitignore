@@ -11,3 +11,6 @@ xcuserdata/
 
 # Claude Code local (personal overrides, not for version control)
 .claude/settings.local.json
+
+# Unblurred screen recording behind docs/demo.gif
+docs/demo.mov
