@@ -4,6 +4,12 @@ import XCTest
 final class MeetingIslandTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    /// The texts below are Swedish, whatever language the Mac has. Registered
+    /// defaults are never saved.
+    override func setUp() {
+        UserDefaults.standard.register(defaults: ["language": "sv"])
+    }
+
     private func meeting(_ id: String, startsIn seconds: TimeInterval, minutes: Double = 30, location: String? = nil, link: String? = nil) -> Meeting {
         let start = now.addingTimeInterval(seconds)
         return Meeting(
@@ -114,6 +120,16 @@ final class MeetingIslandTests: XCTestCase {
         XCTAssertEqual(Format.menuTitle(next, now: now), "\(Format.when(next.start))  \(String(repeating: "x", count: 49))…")
     }
 
+    func testTextsFollowTheLanguage() {
+        XCTAssertEqual(L("Dölj", "Hide"), "Dölj")
+        UserDefaults.standard.register(defaults: ["language": "en"])
+        XCTAssertEqual(L("Dölj", "Hide"), "Hide")
+        XCTAssertEqual(Format.menuTitle(meeting("Sprint", startsIn: -60), now: now).prefix(6), "Until ")
+        // Only the language changes: the Mac's region still decides 24-hour time.
+        XCTAssertEqual(Language.en.locale.region, Locale.current.region)
+        XCTAssertEqual(Language.en.locale.hourCycle, Locale.current.hourCycle)
+    }
+
     func testCountdownText() {
         XCTAssertEqual(Countdown.text(secondsLeft: 300), "5:00")
         XCTAssertEqual(Countdown.text(secondsLeft: 60), "1:00")
@@ -170,6 +186,15 @@ final class MeetingIslandTests: XCTestCase {
             "https://teams.microsoft.com.evil.example/x",
             "https://teams.microsoft.com@evil.example/x"
         ]))
+    }
+
+    func testServiceFollowsTheHost() {
+        func service(_ link: String) -> String? { URL(string: link).flatMap(JoinLink.service) }
+        XCTAssertEqual(service("https://us02web.zoom.us/j/123"), "zoom.us")
+        XCTAssertEqual(service("https://Contoso.Webex.com/meet/anna"), "webex.com")
+        XCTAssertEqual(service("https://meet.google.com/abc-defg-hij"), "meet.google.com")
+        XCTAssertNil(service("https://zoom.us.evil.example/j/123"))
+        XCTAssertNil(service("https://notzoom.us/j/123"))
     }
 
     func testOnlyJoinPagesCountAsMeetings() {

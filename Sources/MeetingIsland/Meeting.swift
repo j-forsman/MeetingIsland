@@ -135,12 +135,18 @@ enum JoinLink {
         return nil
     }
 
+    /// Which of `hosts` a link goes to: that host itself or one under it.
+    static func service(of url: URL) -> String? {
+        guard let host = url.host()?.lowercased() else { return nil }
+        return hosts.first { host == $0 || host.hasSuffix("." + $0) }
+    }
+
     static func isMeeting(_ url: URL) -> Bool {
         // An escaped host, a user name or a port is never in a real join link,
         // but can make the browser read the address differently than we do.
         guard url.scheme?.lowercased() == "https", let host = url.host()?.lowercased(), !host.contains("%"),
               url.user() == nil, url.password() == nil, [nil, 443].contains(url.port),
-              let service = hosts.first(where: { host == $0 || host.hasSuffix("." + $0) })
+              let service = service(of: url)
         else { return false }
         guard let path = fullyDecoded(url.path(percentEncoded: true))?.lowercased(), !path.contains("..") else { return false }
         if service.hasPrefix("teams.") { return teamsPaths.contains(where: path.hasPrefix) }
@@ -190,14 +196,17 @@ enum JoinLink {
 }
 
 enum Format {
-    /// "14:00" today, "28 nov. 2026 09:00" otherwise (in the system's locale).
+    /// "14:00" today, "28 nov. 2026 09:00" otherwise (in the app's language).
     static func when(_ date: Date) -> String {
-        date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
+        date.formatted(Date.FormatStyle(
+            date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened,
+            locale: Language.current.locale
+        ))
     }
 
     /// A meeting's row in the menu: "14:00  Sprint", "Pågår till 14:30  Sprint".
     static func menuTitle(_ meeting: Meeting, now: Date) -> String {
-        let time = meeting.start > now ? when(meeting.start) : "Pågår till \(when(meeting.end))"
+        let time = meeting.start > now ? when(meeting.start) : L("Pågår till \(when(meeting.end))", "Until \(when(meeting.end))")
         return "\(time)  \(shortened(meeting.title, to: 50))"
     }
 

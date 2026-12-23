@@ -10,7 +10,7 @@ enum CalendarSource: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .eventKit: "macOS Kalender"
+        case .eventKit: L("macOS Kalender", "macOS Calendar")
         case .graph: "Outlook (Microsoft Graph)"
         }
     }
@@ -25,6 +25,15 @@ final class MeetingStore: ObservableObject {
     /// 0: the same lead as other meetings.
     static let inPersonLeadChoices = [0, 300, 600, 900]
 
+    @Published var language: Language {
+        didSet {
+            UserDefaults.standard.set(language.rawValue, forKey: "language")
+            // Texts already made in the old language: untitled meetings and
+            // `problem` come back in the new one.
+            launchAtLoginError = nil
+            refresh()
+        }
+    }
     @Published var source: CalendarSource {
         didSet {
             UserDefaults.standard.set(source.rawValue, forKey: "source")
@@ -108,6 +117,7 @@ final class MeetingStore: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
+        language = .current
         source = CalendarSource(rawValue: defaults.string(forKey: "source") ?? "") ?? .eventKit
         let lead = defaults.integer(forKey: "leadSeconds")
         leadSeconds = Self.leadChoices.contains(lead) ? lead : 60
@@ -202,17 +212,17 @@ final class MeetingStore: ObservableObject {
                 problem = nil
             case .notDetermined:
                 meetings = []
-                problem = "MeetingIsland behöver åtkomst till Kalender."
+                problem = L("MeetingIsland behöver åtkomst till Kalender.", "MeetingIsland needs access to Calendar.")
                 if !askedForCalendarAccess { requestCalendarAccess() }
             default:
                 meetings = []
-                problem = "MeetingIsland har inte åtkomst till Kalender. Slå på den under Integritet och säkerhet → Kalendrar."
+                problem = L("MeetingIsland har inte åtkomst till Kalender. Slå på den under Integritet och säkerhet → Kalendrar.", "MeetingIsland doesn't have access to Calendar. Turn it on under Privacy & Security → Calendars.")
             }
             tick()
         case .graph:
             guard graph.isSignedIn else {
                 meetings = []
-                problem = "Logga in med Microsoft under Inställningar."
+                problem = L("Logga in med Microsoft under Inställningar.", "Sign in with Microsoft in Settings.")
                 tick()
                 return
             }
@@ -246,7 +256,7 @@ final class MeetingStore: ObservableObject {
         // A bare `swift run` binary has no Info.plist with the usage text, and
         // asking would crash it.
         guard Bundle.main.bundleURL.pathExtension == "app" else {
-            problem = "Starta appen med ./run.sh – Kalender-åtkomst kräver appaketet."
+            problem = L("Starta appen med ./run.sh – Kalender-åtkomst kräver appaketet.", "Start the app with ./run.sh – Calendar access needs the app bundle.")
             return
         }
         eventStore.requestFullAccessToEvents { @Sendable [weak self] _, _ in
@@ -270,7 +280,7 @@ final class MeetingStore: ObservableObject {
     func startDemo() {
         let start = Date().addingTimeInterval(TimeInterval(leadSeconds))
         demo = Meeting(
-            id: "demo-\(UUID().uuidString)", title: "Testmöte", start: start,
+            id: "demo-\(UUID().uuidString)", title: L("Testmöte", "Test meeting"), start: start,
             end: start.addingTimeInterval(30 * 60), location: nil, joinURL: nil
         )
         tick()
@@ -319,7 +329,7 @@ final class MeetingStore: ObservableObject {
     func completeGraphSignIn(_ callback: URL) async {
         do {
             let account = try await graph.completeSignIn(callback: callback, clientID: graphClientID, tenant: graphTenant)
-            graphAccount = account ?? "Microsoft-konto"
+            graphAccount = account
             problem = nil
             refresh()
         } catch {
@@ -328,7 +338,7 @@ final class MeetingStore: ObservableObject {
     }
 
     func reportSignInError(_ error: Error) {
-        problem = "Inloggning: \(error.localizedDescription)"
+        problem = L("Inloggning: \(error.localizedDescription)", "Sign-in: \(error.localizedDescription)")
     }
 
     func graphSignOut() {
@@ -350,7 +360,7 @@ final class MeetingStore: ObservableObject {
                 // A login item pointing into .build would run whatever was last
                 // built there at every login.
                 guard Self.isInstalled else {
-                    launchAtLoginError = "Installera först med ./run.sh --install och slå på det här i kopian i ~/Applications."
+                    launchAtLoginError = L("Installera först med ./run.sh --install och slå på det här i kopian i ~/Applications.", "Install first with ./run.sh --install, then turn this on in the copy in ~/Applications.")
                     return
                 }
                 try SMAppService.mainApp.register()
@@ -400,7 +410,7 @@ enum EventKitSource {
             let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines)
             return Meeting(
                 id: "\(event.calendarItemIdentifier)|\(start.timeIntervalSince1970)",
-                title: title.isEmpty ? "(Utan titel)" : title,
+                title: title.isEmpty ? L("(Utan titel)", "(No title)") : title,
                 start: start,
                 end: end,
                 location: location?.isEmpty == false ? location : nil,

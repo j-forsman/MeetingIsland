@@ -1,94 +1,100 @@
 # MeetingIsland
 
-En liten macOS-app som visar en nedräkning till höger om notchen när ett möte
-ska börja. Den fungerar fristående, men är gjord för att sitta bredvid
-AgentIsland (en separat app som inte är publik), som tar vänster sida med
-Claude-användningen. Tillsammans ser de ut som en enda ö.
+A small macOS app that shows a countdown right of the notch when a meeting is
+about to start. It works on its own, but is made to sit next to AgentIsland (a
+separate app that isn't public), which takes the left side with Claude usage.
+Together they look like a single island.
 
-- Nedräkningen dyker upp 1 minut före start (30 s – 5 min går att välja). Den
-  blir orange vid 0:30 och röd vid 0:15, och de sista 5 sekunderna blinkar hela
-  ön rött (med "Minska rörelse" påslaget lyser den rött utan att blinka). När
-  mötet börjar visas **NU**, och ön ligger kvar i 5 minuter eller tills du
-  klickar Dölj.
-- Möten på plats, alltså med en plats som "Rum 3" (även om de också har en
-  möteslänk), dyker upp redan 15 minuter före så att du hinner gå dit. Tiden
-  går att ändra i Inställningar. Klickar du Dölj så tidigt kommer de tillbaka
-  till den vanliga nedräkningen.
-- Håll muspekaren över ön så syns titel, tid och plats. Har mötet en Teams-,
-  Zoom-, Meet- eller Webex-länk finns också en Anslut-knapp. Teams-möten öppnas
-  direkt i Teams-appen, utan webbläsaren emellan (går att stänga av i
-  Inställningar).
-- Börjar flera möten samtidigt visar ön ett av dem och **+1**. De andra
-  titlarna syns när du håller muspekaren över ön.
-- *Har koll* i samma panel kvitterar mötet: nedräkningen fortsätter, men tyst,
-  utan blinkning och utan puls vid NU. *Dölj* tar bort ön helt.
-- **Kaosläge** (av som standard, under Inställningar → Nedräkning): ett ljud
-  vid 10, 7, 4 och 1 sekunder kvar, och de sista 5 sekunderna fälls ön ut till
-  ett stort blinkande kort med jättesiffror. Ett klick på kortet är samma sak
-  som *Har koll*, som också tystar ljudet. Ljudet hoppas över när någon app
-  använder mikrofonen, till exempel i ett samtal. MeetingIsland frågar bara
-  macOS om det, spelar aldrig in och behöver ingen mikrofonbehörighet.
-- Heldagshändelser, inställda möten, möten du tackat nej till och tid markerad
-  som ledig hoppas över.
-- Ikonen i menyraden listar pågående möten och de närmaste 12 timmarnas. Klicka
-  på ett med länk för att ansluta, även om du dolt det på ön. Ikonen byter till
-  ett utropstecken när kalendern inte går att läsa.
+- The countdown appears 1 minute before the start (30 s – 5 min, your choice).
+  It turns orange at 0:30 and red at 0:15, and for the last 5 seconds the whole
+  island flashes red (with Reduce Motion on, it glows red without flashing).
+  When the meeting starts it says **NOW**, and the island stays for 5 minutes or
+  until you click Hide.
+- In-person meetings, meaning those with a location like "Room 3" (even if they
+  also have a meeting link), appear 15 minutes before so you have time to walk
+  there. You can change the time in Settings. If you click Hide that early, they
+  come back for the usual countdown.
+- Hold the pointer over the island to see the title, time and location. If the
+  meeting has a Teams, Zoom, Meet, Webex or Whereby link there is also a Join
+  button, in the service's color for the first four. Teams meetings open directly
+  in the Teams app, without the browser in between (you can turn this off in
+  Settings).
+- If several meetings start at the same time, the island shows one of them and
+  **+1**. The other titles show when you hold the pointer over the island.
+- *Got it* in the same panel acknowledges the meeting: the countdown goes on, but
+  silently, without flashing and without the pulse at NOW. *Hide* removes the
+  island completely.
+- **Chaos mode** (off by default, under Settings → Countdown): a sound at 10, 7,
+  4 and 1 seconds left, and for the last 5 seconds the island opens into a big
+  flashing card with giant digits. Clicking the card is the same as *Got it*,
+  which also silences the sound. The sound is skipped while any app is using the
+  microphone, for example in a call. MeetingIsland only asks macOS whether it is
+  in use, never records and needs no microphone permission.
+- All-day events, cancelled meetings, meetings you have declined and time marked
+  as free are skipped.
+- The menu bar icon lists ongoing meetings and those in the next 12 hours. Click
+  one with a link to join, even if you have hidden it on the island. The icon
+  changes to an exclamation mark when the calendar can't be read.
+- The app is in Swedish and English. It follows the Mac's language until you pick
+  one under Settings → App → *Språk / Language*.
 
-Använder du AgentIsland ska den köras med Codex avstängt, så att den bara tar vänster sida.
+If you use AgentIsland, run it with Codex turned off so that it only takes the
+left side.
 
-## Bygg och kör
+## Build and run
 
 ```sh
-./run.sh            # bygger, signerar och startar .build/MeetingIsland.app
-./run.sh --install  # kopierar dessutom till ~/Applications (krävs för "Starta med macOS")
-./run.sh --demo     # startar med en testnedräkning
+./run.sh            # builds, signs and launches .build/MeetingIsland.app
+./run.sh --install  # also copies it to ~/Applications (needed for "Start with macOS")
+./run.sh --demo     # launches with a test countdown
 swift test
 ```
 
-Kräver macOS 15 eller senare och Xcode. `run.sh` signerar med din första
-"Apple Development"-identitet, så att macOS kommer ihåg kalenderbehörigheten
-mellan byggena.
+Requires macOS 15 or later and Xcode. `run.sh` signs with your first "Apple
+Development" identity, so that macOS remembers the calendar permission between
+builds.
 
-## Kalenderkälla
+## Calendar source
 
-Väljs i Inställningar.
+Chosen in Settings.
 
-### macOS Kalender (enklast)
+### macOS Calendar (easiest)
 
-Lägg till jobbkontot under **Systeminställningar → Internetkonton → Microsoft
-Exchange** och godkänn kalenderåtkomsten när MeetingIsland frågar. Alla
-kalendrar i appen Kalender räknas tills du stänger av dem i Inställningar.
+Add your work account under **System Settings → Internet Accounts → Microsoft
+Exchange** and allow calendar access when MeetingIsland asks. All calendars in
+the Calendar app count until you turn them off in Settings.
 
 ### Outlook via Microsoft Graph
 
-Läser kalendern direkt från Microsoft 365. Det kräver en app-registrering i
-Entra ID, som görs en gång:
+Reads the calendar directly from Microsoft 365. This requires an app registration
+in Entra ID, which you do once:
 
-1. **Entra admin center → App registrations → New registration.** Namn:
+1. **Entra admin center → App registrations → New registration.** Name:
    `MeetingIsland`. Supported account types: *Accounts in this organizational
    directory only*.
-2. **Authentication → Add a platform → Mobile and desktop applications.** Lägg
-   till `meetingisland://auth` som custom redirect URI.
+2. **Authentication → Add a platform → Mobile and desktop applications.** Add
+   `meetingisland://auth` as a custom redirect URI.
 3. **API permissions → Add a permission → Microsoft Graph → Delegated
-   permissions →** `Calendars.Read`. Om användare inte får samtycka själva i er
-   tenant behövs också *Grant admin consent*.
-4. Kopiera **Application (client) ID** och **Directory (tenant) ID** från
-   Overview till MeetingIslands inställningar. Välj Outlook och klicka *Logga
-   in med Microsoft*.
+   permissions →** `Calendars.Read`. If users can't consent for themselves in
+   your tenant, *Grant admin consent* is needed too.
+4. Copy the **Application (client) ID** and **Directory (tenant) ID** from
+   Overview to MeetingIsland's settings. Choose Outlook and click *Sign in with
+   Microsoft*.
 
-Inloggningen är OAuth 2.0 med authorization code och PKCE, utan klienthemlighet.
-Refresh-token sparas i inloggningsnyckelringen och kalendern hämtas varannan
-minut. *Logga ut* tar bort token. Svaren från Graph sparas aldrig på disk.
+Sign-in is OAuth 2.0 with an authorization code and PKCE, without a client
+secret. The refresh token is stored in the login keychain, and the calendar is
+fetched every two minutes. *Sign out* removes the token. Responses from Graph are
+never saved to disk.
 
-## Nätverk och data
+## Network and data
 
-- **macOS Kalender:** inget nätverk, bara lokal läsning via EventKit.
-- **Graph:** anrop bara till `login.microsoftonline.com` och
-  `graph.microsoft.com`, med enbart läsbehörigheten `Calendars.Read`.
-- Möteslänkar öppnas bara om de är https-länkar till kända mötestjänster,
-  eftersom inbjudningar kan komma utifrån. Teams-länkar görs först därefter om
-  till `msteams:`, och bara om de leder till ett möte.
+- **macOS Calendar:** no network, only local reading through EventKit.
+- **Graph:** calls only to `login.microsoftonline.com` and `graph.microsoft.com`,
+  with only the read permission `Calendars.Read`.
+- Meeting links are only opened if they are https links to known meeting services,
+  since invites can come from outside. Only then are Teams links turned into
+  `msteams:` links, and only if they lead to a meeting.
 
-## Licens
+## License
 
 [MIT](LICENSE)

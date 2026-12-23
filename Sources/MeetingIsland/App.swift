@@ -70,18 +70,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let problem = store.problem {
             menu.addItem(NSMenuItem(title: Format.shortened(problem, to: 80), action: nil, keyEquivalent: ""))
         } else if ahead.isEmpty {
-            menu.addItem(NSMenuItem(title: "Inga möten de närmaste 12 timmarna", action: nil, keyEquivalent: ""))
+            menu.addItem(NSMenuItem(title: L("Inga möten de närmaste 12 timmarna", "No meetings in the next 12 hours"), action: nil, keyEquivalent: ""))
         }
         if !ahead.isEmpty {
             let canJoin = ahead.contains { $0.joinURL != nil }
-            menu.addItem(.sectionHeader(title: canJoin ? "Möten – klicka för att ansluta" : "Möten"))
+            menu.addItem(.sectionHeader(title: canJoin ? L("Möten – klicka för att ansluta", "Meetings – click to join") : L("Möten", "Meetings")))
             ahead.forEach { menu.addItem(meetingItem($0, now: Date())) }
         }
         menu.addItem(.separator())
-        menu.addItem(item("Visa testnedräkning", #selector(startDemo)))
-        menu.addItem(item("Inställningar…", #selector(showSettings), key: ","))
+        menu.addItem(item(L("Visa testnedräkning", "Show Test Countdown"), #selector(startDemo)))
+        menu.addItem(item(L("Inställningar…", "Settings…"), #selector(showSettings), key: ","))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Avsluta MeetingIsland", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: L("Avsluta MeetingIsland", "Quit MeetingIsland"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
     /// A meeting's row: a click joins it. Without a link it is only information.
@@ -89,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let title = Format.menuTitle(meeting, now: now)
         guard meeting.joinURL != nil else { return NSMenuItem(title: title, action: nil, keyEquivalent: "") }
         let item = item(title, #selector(joinMeeting))
-        item.image = NSImage(systemSymbolName: "video", accessibilityDescription: "Anslut")
+        item.image = NSImage(systemSymbolName: "video", accessibilityDescription: L("Anslut", "Join"))
         item.representedObject = meeting
         return item
     }
@@ -97,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static func menuBarIcon(problem: String?) -> NSImage? {
         problem == nil
             ? NSImage(systemSymbolName: "calendar.badge.clock", accessibilityDescription: "MeetingIsland")
-            : NSImage(systemSymbolName: "calendar.badge.exclamationmark", accessibilityDescription: "MeetingIsland: kan inte läsa kalendern")
+            : NSImage(systemSymbolName: "calendar.badge.exclamationmark", accessibilityDescription: L("MeetingIsland: kan inte läsa kalendern", "MeetingIsland: can't read the calendar"))
     }
 
     private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
@@ -129,6 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// An accessory app shows no menu bar, but key equivalents still go through
     /// the main menu: without an Edit menu, ⌘V wouldn't paste the client ID.
+    /// Nobody sees these titles, so they aren't translated.
     private static func mainMenu() -> NSMenu {
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "Stäng fönster", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")

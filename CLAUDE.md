@@ -8,7 +8,7 @@ Guidance for coding agents in this repository.
 ./run.sh [--install] [--demo]   # build (release), sign, launch; --demo starts a test countdown
 swift build
 swift test
-"$(swift build --show-bin-path)/MeetingIsland" --render <dir>   # PNGs of every island state + Settings
+"$(swift build --show-bin-path)/MeetingIsland" --render <dir> -language en   # PNGs of every island state + Settings (or sv)
 ```
 
 Use `--render` to check UI changes: it needs no screen-recording permission.
@@ -40,6 +40,10 @@ geometry or hover changes, update this one to match.
 
 ## Rules
 
+- The app is in Swedish and English. Text for the user goes through
+  `L("svenska", "English")` (`Language.swift`), and the README uses the English
+  labels. Text that is stored rather than drawn (`problem`, untitled meetings)
+  is remade by the `refresh()` in `MeetingStore.language`.
 - The only network calls go to `login.microsoftonline.com` and
   `graph.microsoft.com`. Document any new one here and in the README.
 - Invite text comes from outside senders. Only open links that pass
