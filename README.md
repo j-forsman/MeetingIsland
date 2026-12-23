@@ -2,8 +2,8 @@
 
 MeetingIsland is a local-first macOS floating "Dynamic Island" that counts down
 to your next meeting, right of the notch. It works on its own, but is made to sit
-next to AgentIsland (a separate app that isn't public), which takes the left side
-with Claude usage. Together they look like a single island.
+next to [AgentIsland](https://github.com/j-forsman/AgentIsland), which takes the
+left side with Claude usage. Together they look like a single island.
 
 ![The countdown by the notch: it opens on hover, turns red and ends at NOW](docs/demo.gif)
 
