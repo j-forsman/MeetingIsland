@@ -12,10 +12,20 @@ struct Meeting: Equatable, Identifiable, Sendable {
     let end: Date
     let location: String?
     let joinURL: URL?
+    /// Accepted, tentative or your own, not an invite you haven't answered.
+    var isAnswered = false
 
-    /// A place but no meeting link: somewhere to walk to, so it gets a longer
-    /// lead. (A link to a service JoinLink doesn't know isn't a place.)
-    var isInPerson: Bool { joinURL == nil && location?.contains("://") == false }
+    /// Has a place, with or without a meeting link: somewhere to walk to, so it
+    /// gets a longer lead. Outlook puts "Microsoft Teams-möte" in the location,
+    /// alone or as "Rum 3; Microsoft Teams-möte"; that and links aren't places.
+    // ponytail: any other text counts ("Telefon" too); add names here if they turn up.
+    var isInPerson: Bool {
+        (location ?? "").lowercased().split(separator: /;|,\s|\n/).contains { part in
+            let part = part.trimmingCharacters(in: .whitespaces)
+            return !part.isEmpty && !part.contains("://") && !part.contains("microsoft teams")
+                && !["teams", "teams-möte", "teams meeting", "online"].contains(part)
+        }
+    }
 }
 
 enum Countdown {
@@ -31,9 +41,10 @@ enum Countdown {
     /// started less than `linger` ago, not over and not dismissed. When several
     /// qualify the start nearest `now` wins: a long lead can't hide a meeting
     /// that starts sooner or has just begun, and the next meeting still takes
-    /// over from one that is lingering. For the same start the longer lead wins
-    /// (it is already on screen when the other one qualifies), then the id, so
-    /// a refresh (EventKit returns events in no set order) can't swap the two.
+    /// over from one that is lingering. For the same start an answered
+    /// one wins, so an unanswered invite can't take a real meeting's place, then
+    /// the longer lead (it is already on screen when the other one qualifies),
+    /// then the id, so a refresh (EventKit returns events in no set order) can't swap the two.
     static func meetingToShow(_ meetings: [Meeting], now: Date, dismissed: Set<String>, lead: (Meeting) -> TimeInterval) -> Meeting? {
         meetings
             .filter { meeting in
@@ -41,15 +52,20 @@ enum Countdown {
                 return untilStart <= lead(meeting) && -untilStart < linger && now < meeting.end && !dismissed.contains(meeting.id)
             }
             .min { a, b in
-                (abs(a.start.timeIntervalSince(now)), -lead(a), b.id) < (abs(b.start.timeIntervalSince(now)), -lead(b), a.id)
+                (abs(a.start.timeIntervalSince(now)), a.isAnswered ? 0 : 1, -lead(a), b.id)
+                    < (abs(b.start.timeIntervalSince(now)), b.isAnswered ? 0 : 1, -lead(b), a.id)
             }
     }
 
     /// Other meetings that start at the same time as `meeting`, which the island
-    /// can only mention. Same title means the same meeting in two calendars.
+    /// can only mention. Same title and link means the same meeting in two
+    /// calendars; with another link it can be an invite posing as the real one.
     static func clashes(with meeting: Meeting, in meetings: [Meeting], dismissed: Set<String>) -> [Meeting] {
         meetings
-            .filter { $0.start == meeting.start && $0.id != meeting.id && $0.title != meeting.title && !dismissed.contains($0.id) }
+            .filter {
+                $0.start == meeting.start && $0.id != meeting.id && !dismissed.contains($0.id)
+                    && ($0.title != meeting.title || $0.joinURL != meeting.joinURL)
+            }
             .sorted { $0.id > $1.id }
     }
 
@@ -97,8 +113,9 @@ enum JoinLink {
 
     /// What a join link's path starts with, for services that also have pages an
     /// invite shouldn't get to open (Teams runs commands from links).
-    // ponytail: Meet, Webex and Whereby take any path; their join links have no
-    // fixed form, and a missed link is worse than a page on their own site.
+    // ponytail: Webex and Whereby take any path; their join links have no fixed
+    // form, and a missed link is worse than a page on their own site. Links that
+    // carry another address are rejected, since they may redirect to it.
     private static let teamsPaths = ["/l/meetup-join/", "/meet/", "/convene/", "/event/", "/registration/"]
     private static let zoomPaths = ["/j/", "/w/", "/s/", "/my/", "/wc/", "/ej/", "/ejl/", "/meeting/register/", "/webinar/register/"]
 
@@ -125,19 +142,28 @@ enum JoinLink {
               url.user() == nil, url.password() == nil, [nil, 443].contains(url.port),
               let service = hosts.first(where: { host == $0 || host.hasSuffix("." + $0) })
         else { return false }
-        let path = fullyDecoded(url.path(percentEncoded: true)).lowercased()
-        guard !path.contains("..") else { return false }
+        guard let path = fullyDecoded(url.path(percentEncoded: true))?.lowercased(), !path.contains("..") else { return false }
         if service.hasPrefix("teams.") { return teamsPaths.contains(where: path.hasPrefix) }
         if service == "zoom.us" { return zoomPaths.contains(where: path.hasPrefix) }
-        return true
+        if service == "meet.google.com" {
+            return path.hasPrefix("/lookup/") || path.wholeMatch(of: /\/[a-z]{3}-?[a-z]{4}-?[a-z]{3}\/?/) != nil
+        }
+        guard let query = fullyDecoded(url.query(percentEncoded: true) ?? "") else { return false }
+        return ![path, query].contains { $0.contains("//") || $0.contains("\\") }
     }
 
     /// Decodes until nothing changes, so `%252e` can't hide a dot from us that
-    /// the receiving app then finds.
-    private static func fullyDecoded(_ text: String) -> String {
+    /// the receiving app then finds. Nil when that can't be done: an escape that
+    /// isn't UTF-8 (`%ff`) would leave the rest unread, and real links are never
+    /// encoded more than a few times over.
+    private static func fullyDecoded(_ text: String) -> String? {
         var text = text
-        while let decoded = text.removingPercentEncoding, decoded != text { text = decoded }
-        return text
+        for _ in 0..<5 {
+            guard let decoded = text.removingPercentEncoding else { return nil }
+            if decoded == text { return text }
+            text = decoded
+        }
+        return nil
     }
 
     /// The same Teams meeting as an `msteams:` link, which opens the app without

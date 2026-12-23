@@ -10,9 +10,10 @@ Claude-användningen. Tillsammans ser de ut som en enda ö.
   ön rött (med "Minska rörelse" påslaget lyser den rött utan att blinka). När
   mötet börjar visas **NU**, och ön ligger kvar i 5 minuter eller tills du
   klickar Dölj.
-- Möten på plats, alltså med en plats men utan möteslänk, dyker upp redan 15
-  minuter före så att du hinner gå dit. Tiden går att ändra i Inställningar.
-  Klickar du Dölj så tidigt kommer de tillbaka till den vanliga nedräkningen.
+- Möten på plats, alltså med en plats som "Rum 3" (även om de också har en
+  möteslänk), dyker upp redan 15 minuter före så att du hinner gå dit. Tiden
+  går att ändra i Inställningar. Klickar du Dölj så tidigt kommer de tillbaka
+  till den vanliga nedräkningen.
 - Håll muspekaren över ön så syns titel, tid och plats. Har mötet en Teams-,
   Zoom-, Meet- eller Webex-länk finns också en Anslut-knapp. Teams-möten öppnas
   direkt i Teams-appen, utan webbläsaren emellan (går att stänga av i
@@ -77,7 +78,7 @@ Entra ID, som görs en gång:
 
 Inloggningen är OAuth 2.0 med authorization code och PKCE, utan klienthemlighet.
 Refresh-token sparas i inloggningsnyckelringen och kalendern hämtas varannan
-minut. *Logga ut* tar bort token.
+minut. *Logga ut* tar bort token. Svaren från Graph sparas aldrig på disk.
 
 ## Nätverk och data
 

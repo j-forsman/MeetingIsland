@@ -65,7 +65,7 @@ struct SettingsView: View {
                     Text("10 minuter före").tag(600)
                     Text("15 minuter före").tag(900)
                 }
-                Text("På plats är möten som har en plats men ingen möteslänk.")
+                Text("På plats är möten som har en plats, även om de också har en möteslänk.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Kaosläge de sista 5 sekunderna", isOn: $store.chaosMode)
                 Text("Ett ljud vid 10, 7, 4 och 1 sekunder kvar, och de sista 5 sekunderna fälls ön ut till ett stort blinkande kort med jättesiffror. Klicka på kortet när du har koll. Ljudet hoppas över när mikrofonen används, till exempel i ett samtal.")

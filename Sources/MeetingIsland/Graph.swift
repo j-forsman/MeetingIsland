@@ -20,11 +20,20 @@ final class GraphClient {
     /// Bumped by signOut(), so a response that was in flight then can't write
     /// the session back.
     private var generation = 0
+    /// Keeps nothing on disk. URLSession.shared can cache a reply there together
+    /// with its access token.
+    private let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
 
     /// Reads the stored refresh token. Not done in init, so `--render` never
     /// touches the Keychain (an unsigned build would get a password prompt).
     func load() {
         refreshToken = Keychain.read()
+        // What versions that used URLSession.shared may have left on disk.
+        URLCache.shared.removeAllCachedResponses()
     }
 
     func signOut() {
@@ -97,7 +106,7 @@ final class GraphClient {
         components?.queryItems = [
             URLQueryItem(name: "startDateTime", value: iso.string(from: start)),
             URLQueryItem(name: "endDateTime", value: iso.string(from: end)),
-            URLQueryItem(name: "$select", value: "subject,start,end,isAllDay,isCancelled,responseStatus,showAs,location,onlineMeeting,body"),
+            URLQueryItem(name: "$select", value: "subject,start,end,isAllDay,isCancelled,isOrganizer,responseStatus,showAs,location,onlineMeeting,body"),
             URLQueryItem(name: "$orderby", value: "start/dateTime"),
             // calendarView's maximum; a 12 h window never comes near it, so no paging.
             URLQueryItem(name: "$top", value: "1000")
@@ -112,7 +121,7 @@ final class GraphClient {
             // Plain-text bodies, for join links that are only in the invite text.
             // (No outlook.timezone: without it times come back in UTC.)
             request.setValue("outlook.body-content-type=\"text\"", forHTTPHeaderField: "Prefer")
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await session.data(for: request)
             guard started == generation else { throw CancellationError() }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 401, attempt == 0 {
@@ -147,7 +156,7 @@ final class GraphClient {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(Graph.formEncoded(form).utf8)
         let started = generation
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard started == generation else { throw CancellationError() }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             let error = try? JSONDecoder.snakeCase.decode(OAuthError.self, from: data)
@@ -198,6 +207,7 @@ enum Graph {
         let end: DateTimeZone
         let isAllDay: Bool?
         let isCancelled: Bool?
+        let isOrganizer: Bool?
         let responseStatus: ResponseStatus?
         let showAs: String?
         let location: Location?
@@ -232,7 +242,8 @@ enum Graph {
                 start: start,
                 end: end,
                 location: location?.isEmpty == false ? location : nil,
-                joinURL: JoinLink.find(in: [event.onlineMeeting?.joinUrl, location, event.body?.content])
+                joinURL: JoinLink.find(in: [event.onlineMeeting?.joinUrl, location, event.body?.content]),
+                isAnswered: event.isOrganizer == true || ["accepted", "tentativelyAccepted", "organizer"].contains(event.responseStatus?.response)
             )
         }
     }

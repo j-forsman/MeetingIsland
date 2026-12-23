@@ -39,7 +39,7 @@ final class MeetingStore: ObservableObject {
             tick()
         }
     }
-    /// The lead for meetings with a place but no link (see Meeting.isInPerson).
+    /// The lead for meetings with a place, with or without a link (see Meeting.isInPerson).
     @Published var inPersonLeadSeconds: Int {
         didSet {
             UserDefaults.standard.set(inPersonLeadSeconds, forKey: "inPersonLeadSeconds")
@@ -390,9 +390,10 @@ enum EventKitSource {
     static func meetings(in store: EKEventStore, from: Date, to: Date, hidden: Set<String>) -> [Meeting] {
         let predicate = store.predicateForEvents(withStart: from, end: to, calendars: nil)
         return store.events(matching: predicate).compactMap { event in
+            let response = event.attendees?.first(where: \.isCurrentUser)?.participantStatus
             guard !event.isAllDay, event.status != .canceled, event.availability != .free,
                   !hidden.contains(event.calendar?.calendarIdentifier ?? ""),
-                  event.attendees?.first(where: \.isCurrentUser)?.participantStatus != .declined,
+                  response != .declined,
                   let start = event.startDate, let end = event.endDate
             else { return nil }
             let title = (event.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -403,7 +404,8 @@ enum EventKitSource {
                 start: start,
                 end: end,
                 location: location?.isEmpty == false ? location : nil,
-                joinURL: JoinLink.find(in: [event.url?.absoluteString, location, event.notes])
+                joinURL: JoinLink.find(in: [event.url?.absoluteString, location, event.notes]),
+                isAnswered: response == .accepted || response == .tentative || event.organizer?.isCurrentUser == true || !event.hasAttendees
             )
         }
     }
