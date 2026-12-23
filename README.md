@@ -3,7 +3,8 @@
 A small macOS app that shows a countdown right of the notch when a meeting is
 about to start. It works on its own, but is made to sit next to AgentIsland (a
 separate app that isn't public), which takes the left side with Claude usage.
-Together they look like a single island.
+Together they look like a single island, much like the Dynamic Island on
+Apple's iPhones.
 
 ![The countdown by the notch: it opens on hover, turns red and ends at NOW](docs/demo.gif)
 
