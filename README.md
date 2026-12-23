@@ -83,12 +83,13 @@ in Entra ID, which you do once:
 
 Sign-in is OAuth 2.0 with an authorization code and PKCE, without a client
 secret. The refresh token is stored in the login keychain, and the calendar is
-fetched every two minutes. *Sign out* removes the token. Responses from Graph are
+fetched every five minutes. *Sign out* removes the token. Responses from Graph are
 never saved to disk.
 
 ## Network and data
 
-- **macOS Calendar:** no network, only local reading through EventKit.
+- **macOS Calendar:** no network calls of its own, only local reading through
+  EventKit. Every five minutes it asks macOS to sync the calendar accounts.
 - **Graph:** calls only to `login.microsoftonline.com` and `graph.microsoft.com`,
   with only the read permission `Calendars.Read`.
 - Meeting links are only opened if they are https links to known meeting services,

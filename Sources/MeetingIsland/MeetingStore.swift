@@ -142,13 +142,23 @@ final class MeetingStore: ObservableObject {
         graph.load()
         timers = [
             Timer.onMain(every: 1) { [weak self] in self?.tick() },
-            Timer.onMain(every: 120) { [weak self] in self?.refresh() }
+            Timer.onMain(every: 300) { [weak self] in self?.syncAndRefresh() }
         ]
-        let refreshOnMain: @Sendable (Notification) -> Void = { [weak self] _ in
+        NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
-        NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main, using: refreshOnMain)
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main, using: refreshOnMain)
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncAndRefresh() }
+        }
+        syncAndRefresh()
+    }
+
+    /// At launch, every 5 minutes and on wake. macOS gets Exchange changes by
+    /// push, and that connection can be dead for half an hour after the Mac has
+    /// slept, so ask for a sync as well. What it finds arrives as
+    /// EKEventStoreChanged, which only calls refresh(): a sync there could loop.
+    private func syncAndRefresh() {
+        if source == .eventKit, calendarAccess == .fullAccess { eventStore.refreshSourcesIfNecessary() }
         refresh()
     }
 
@@ -190,7 +200,7 @@ final class MeetingStore: ObservableObject {
             && Countdown.stage(secondsLeft: meeting.start.timeIntervalSince(now)) == .alarm
     }
 
-    /// Reloads meetings from the selected source: at launch, every 2 minutes,
+    /// Reloads meetings from the selected source: at launch, every 5 minutes,
     /// on wake, and whenever macOS Calendar reports a change.
     func refresh() {
         let now = Date()

@@ -30,7 +30,8 @@ geometry or hover changes, update this one to match.
   `meetings`, and `current`, the meeting on screen. A 1 s timer picks
   `current` with `Countdown.meetingToShow`: the lead differs per meeting (longer
   without a link), so the start nearest now wins, not the latest. Meetings
-  reload every 120 s, on wake and on `EKEventStoreChanged`.
+  reload every 300 s, on wake and on `EKEventStoreChanged`; the first two also
+  ask macOS to sync its accounts, since its Exchange push can hang after sleep.
 - Sources: `EventKitSource` (macOS Calendar) and `GraphClient` (OAuth code +
   PKCE as a public client, refresh token in the Keychain, `/me/calendarView`).
   The pure helpers (`Countdown`, `JoinLink`, `Graph`) are what the tests cover.
